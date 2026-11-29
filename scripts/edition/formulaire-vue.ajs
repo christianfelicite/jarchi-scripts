@@ -58,6 +58,30 @@ var ATTRIBUTS = {
 };
 
 // ---------------------------------------------------------------------------
+// Erreurs
+
+/**
+ * Une erreur levée dans un écouteur SWT est captée par Archi et inscrite dans
+ * son journal d'erreurs, sans rien afficher : on la rapporte ici.
+ */
+function signaler(erreur) {
+    var message = String(erreur) + (erreur && erreur.stack ? "\n" + erreur.stack : "");
+    console.error("Erreur dans la fenêtre : " + message);
+    window.alert("Erreur dans la fenêtre :\n\n" + String(erreur) + "\n\nDétail dans la console jArchi.");
+}
+
+/** widget.addListener(type, fn), erreurs rapportées par signaler(). */
+function ecouter(widget, type, fn) {
+    widget.addListener(type, function (e) {
+        try {
+            fn(e);
+        } catch (erreur) {
+            signaler(erreur);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
 // Valeurs
 
 /** Fins de ligne unifiées, pour comparer deux textes saisis. */
@@ -281,11 +305,11 @@ function saisirMultiligne(parent, titreFenetre, valeur) {
     var annuler = new Button(d, SWT.PUSH);
     annuler.setText("Annuler");
 
-    ok.addListener(SWT.Selection, function () {
+    ecouter(ok, SWT.Selection, function () {
         resultat = texte(zone.getText());
         d.close();
     });
-    annuler.addListener(SWT.Selection, function () { d.close(); });
+    ecouter(annuler, SWT.Selection, function () { d.close(); });
 
     d.pack();
     d.open();
@@ -434,7 +458,7 @@ function editer(titreFenetre, contenus) {
                 controle.dispose();
             }
 
-            controle.addListener(SWT.Traverse, function (e) {
+            ecouter(controle, SWT.Traverse, function (e) {
                 if (e.detail === SWT.TRAVERSE_RETURN) {
                     e.doit = false;
                     terminer(true);
@@ -447,15 +471,15 @@ function editer(titreFenetre, contenus) {
                     aller(voisine(ligne, i, e.detail === SWT.TRAVERSE_TAB_NEXT ? 1 : -1));
                 }
             });
-            controle.addListener(SWT.FocusOut, function () { terminer(true); });
-            if (liste) controle.addListener(SWT.Selection, function () { terminer(true); });
+            ecouter(controle, SWT.FocusOut, function () { terminer(true); });
+            if (liste) ecouter(controle, SWT.Selection, function () { terminer(true); });
 
             editeur.setEditor(controle, item, i);
             controle.setFocus();
             if (liste) controle.setListVisible(true);
         }
 
-        tableau.addListener(SWT.MouseDoubleClick, function (e) {
+        ecouter(tableau, SWT.MouseDoubleClick, function (e) {
             var item = tableau.getItem(new Point(e.x, e.y));
             if (!item) return;
             for (var i = 0; i < o.cols.length; i++) {
@@ -465,14 +489,14 @@ function editer(titreFenetre, contenus) {
                 }
             }
         });
-        tableau.addListener(SWT.MouseDown, function (e) {
+        ecouter(tableau, SWT.MouseDown, function (e) {
             var item = tableau.getItem(new Point(e.x, e.y));
             if (!item) return;
             for (var i = 0; i < o.cols.length; i++) {
                 if (item.getBounds(i).contains(e.x, e.y)) colonneCourante = i;
             }
         });
-        tableau.addListener(SWT.KeyDown, function (e) {
+        ecouter(tableau, SWT.KeyDown, function (e) {
             if (e.keyCode !== SWT.F2 || tableau.getSelectionIndex() < 0) return;
             var ligne = tableau.getSelectionIndex();
             if (colonneCourante >= 0 && saisieDe(o.cols[colonneCourante], o.affichees()[ligne])) {
@@ -483,12 +507,12 @@ function editer(titreFenetre, contenus) {
         });
     }
 
-    boutonAppliquer.addListener(SWT.Selection, function () {
+    ecouter(boutonAppliquer, SWT.Selection, function () {
         valide = true;
         fenetre.close();
     });
-    boutonAnnuler.addListener(SWT.Selection, function () { fenetre.close(); });
-    fenetre.addListener(SWT.Close, function (e) {
+    ecouter(boutonAnnuler, SWT.Selection, function () { fenetre.close(); });
+    ecouter(fenetre, SWT.Close, function (e) {
         if (valide) return;
         var n = changements(contenus).length;
         if (n > 0 && !window.confirm("Abandonner " + n + " modification(s) non appliquée(s) ?")) e.doit = false;
@@ -504,6 +528,8 @@ function editer(titreFenetre, contenus) {
 // ---------------------------------------------------------------------------
 
 exigerModele();
+try { console.show(); } catch (e) { // console déjà visible ou API absente
+}
 console.clear();
 titre("Formulaire de vue");
 
