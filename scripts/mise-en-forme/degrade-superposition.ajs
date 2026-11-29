@@ -11,7 +11,15 @@
  * Chaîne     : un objet est lié à son parent graphique si ce parent est un
  *              élément de la même couche. Un groupe, une note ou un élément
  *              d'une autre couche interrompt la chaîne.
- * Niveau     : 0 pour un objet sans parent lié, sinon niveau du parent + 1.
+ * Référence  : la propriété PROP_NIVEAU de l'élément (entier ≥ 0) fixe son
+ *              rang, quel que soit le sens. Tous les éléments d'une même couche
+ *              portant la même valeur ont donc la même couleur, dans toutes les
+ *              vues. Propriété absente : rang calculé (voir Sens). Valeur non
+ *              entière : rang calculé, signalé dans la console.
+ * Niveau     : valeur de PROP_NIVEAU si elle est valide ; sinon 0 pour un
+ *              objet sans parent lié, sinon niveau du parent + 1. Un élément
+ *              imbriqué sans propriété prolonge donc le niveau de référence de
+ *              son conteneur.
  * Profondeur : nombre de conteneurs graphiques au-dessus de l'objet, quels
  *              qu'ils soient (élément de toute couche, groupe). 0 pour un
  *              objet posé directement sur la vue.
@@ -19,8 +27,8 @@
  *              - Intérieur clair : rang = niveau. Le niveau 0 garde la couleur
  *                de la couche, les niveaux suivants s'éclaircissent. Deux
  *                objets d'une même couche au même niveau ont la même couleur.
- *              - Extérieur clair : rang = profondeur la plus grande de la vue
- *                − profondeur. Les objets les plus profonds gardent la couleur
+ *              - Extérieur clair : rang = PROP_NIVEAU si valide, sinon
+ *                profondeur la plus grande de la vue − profondeur. Les objets les plus profonds gardent la couleur
  *                de leur couche ; chaque niveau au-dessus, compté depuis
  *                l'extérieur, reçoit la même part de blanc, quelle que soit la
  *                couche et objets isolés compris.
@@ -41,6 +49,7 @@ load(__DIR__ + "../lib/commun.js");
 
 var PAS = 0.20;        // part de blanc ajoutée par rang
 var BLANC_MAX = 0.85;  // plafond : la couleur ne devient jamais tout à fait blanche
+var PROP_NIVEAU = "Niveau"; // propriété de l'élément qui fixe son niveau de référence
 
 function normaliser(c) {
     return c ? String(c).trim().toLowerCase() : null;
@@ -58,6 +67,17 @@ function couleurRang(base, n) {
         var x = Math.round(c + (255 - c) * f);
         return ("0" + x.toString(16)).slice(-2);
     }).join("");
+}
+
+/**
+ * Niveau de référence lu dans PROP_NIVEAU : entier ≥ 0, null si la propriété
+ * est absente ou vide, NaN si sa valeur n'est pas un entier ≥ 0.
+ */
+function niveauReference(c) {
+    var v = c.prop(PROP_NIVEAU);
+    if (v === null || v === undefined || String(v).trim() === "") return null;
+    v = String(v).trim();
+    return /^\d+$/.test(v) ? parseInt(v, 10) : NaN;
 }
 
 /** Vrai si la couleur est une teinte que ce script produit pour la couche k. */
@@ -88,7 +108,7 @@ var EXTERIEUR_CLAIR = window.confirm(
 console.log("Sens : " + (EXTERIEUR_CLAIR ? "extérieur clair (rang = profondeur max de la vue − profondeur)" : "intérieur clair (rang = niveau)"));
 
 // 2. Inventaire des objets en couche, avec leur niveau.
-var noeuds = [];
+var noeuds = [], invalides = [];
 
 function parcourir(vue, parent, chaine, prof) {
     $(parent).children().each(function (o) {
@@ -97,11 +117,18 @@ function parcourir(vue, parent, chaine, prof) {
         if (c && !/-relationship$/.test(c.type) && couche(c.type) !== "autre") {
             var k = couche(c.type);
             var lie = chaine && chaine.couche === k ? chaine : null;
+            var ref = niveauReference(c);
+            if (ref !== null && isNaN(ref)) {
+                invalides.push("« " + c.name + " » (vue « " + vue.name + " ») : " +
+                    PROP_NIVEAU + " = « " + c.prop(PROP_NIVEAU) + " »");
+                ref = null;
+            }
             noeud = {
                 o: o,
                 couche: k,
                 vue: vue.id,
-                niveau: lie ? lie.niveau + 1 : 0,
+                reference: ref,
+                niveau: ref !== null ? ref : (lie ? lie.niveau + 1 : 0),
                 profondeur: prof
             };
             noeuds.push(noeud);
@@ -111,17 +138,27 @@ function parcourir(vue, parent, chaine, prof) {
 }
 vues.forEach(function (v) { parcourir(v, v, null, 0); });
 
+var nbReference = noeuds.filter(function (n) { return n.reference !== null; }).length;
+console.log("Niveau de référence (" + PROP_NIVEAU + ") : " + nbReference + " objet(s) ; rang calculé : " +
+    (noeuds.length - nbReference) + " objet(s).");
+if (invalides.length > 0) {
+    console.error(invalides.length + " valeur(s) de " + PROP_NIVEAU + " non entière(s), rang calculé à la place :");
+    invalides.forEach(function (t) { console.error("  " + t); });
+}
+
 // Profondeur la plus grande de chaque vue.
 var profondeurMax = {};
 noeuds.forEach(function (n) {
     profondeurMax[n.vue] = Math.max(profondeurMax[n.vue] || 0, n.profondeur);
 });
 
-// 3. Plan : couleur cible de chaque objet, sans rien modifier. Rang 0 :
+// 3. Plan : couleur cible de chaque objet, sans rien modifier. Le niveau de
+// référence prime sur le rang calculé. Rang 0 :
 // seule une teinte du script est remplacée par la couleur de la couche.
 var plan = [], parRang = {};
 noeuds.forEach(function (n) {
-    var rang = EXTERIEUR_CLAIR ? profondeurMax[n.vue] - n.profondeur : n.niveau;
+    var rang = n.reference !== null ? n.reference
+        : EXTERIEUR_CLAIR ? profondeurMax[n.vue] - n.profondeur : n.niveau;
     parRang[rang] = (parRang[rang] || 0) + 1;
     var actuelle = normaliser(lire(n.o, "fillColor"));
     var cible;
