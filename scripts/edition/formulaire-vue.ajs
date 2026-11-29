@@ -528,8 +528,6 @@ function editer(titreFenetre, contenus) {
 // ---------------------------------------------------------------------------
 
 exigerModele();
-try { console.show(); } catch (e) { // console déjà visible ou API absente
-}
 console.clear();
 titre("Formulaire de vue");
 
