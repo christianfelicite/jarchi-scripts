@@ -22,6 +22,15 @@ automatiser la modélisation ArchiMate dans [Archi](https://www.archimatetool.co
 | `scripts/export/` | sorties CSV, Markdown, rapports |
 | `scripts/mise-en-forme/` | apparence des vues : couleurs, styles |
 
+## Propriétés lues par les scripts
+
+Propriétés à poser sur les éléments du modèle (onglet *Propriétés* d'Archi).
+Le nom est sensible à la casse ; il se change dans la constante en tête du script.
+
+| Propriété | Script | Valeurs | Effet |
+|---|---|---|---|
+| `niveau_degrade` | `mise-en-forme/degrade-superposition.ajs` | entier ≥ 0, ou `exclu` | Position de l'élément dans l'imbrication, 0 = le plus à l'extérieur. Remplace la position calculée : les éléments d'une même couche à la même position ont la même couleur, dans toutes les vues traitées ensemble. Les éléments imbriqués sans propriété prolongent la position de leur conteneur. `exclu` : l'élément n'est pas teinté. Valeur invalide : position calculée, signalée dans la console. |
+
 ## Conventions
 
 - Extension `.ajs` pour un script exécutable, `.js` pour une bibliothèque.
