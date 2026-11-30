@@ -1,46 +1,55 @@
 /*
- * Objectif   : extraire une partie d'un modèle dans un fichier .archimate
- *              autonome, à importer ensuite dans un autre modèle par l'import
+ * Objectif   : extraire des parties d'un modèle dans des fichiers .archimate
+ *              autonomes, à importer ensuite dans d'autres modèles par l'import
  *              natif d'Archi (Fichier › Importer › Modèle dans le modèle
  *              sélectionné). Les identifiants sont conservés : un nouvel
  *              import met à jour les objets au lieu de les dupliquer.
  * Prérequis  : modèle source sélectionné, déjà enregistré dans un fichier.
  *              Objets à exporter marqués par la propriété PROP_EXPORT.
- * Marquage   : valeurs reconnues VALEUR_EXPORT et VALEUR_EXCLUSION, casse et
- *              espaces ignorés. Toute autre valeur, ou l'absence de la
- *              propriété, reprend la décision du dossier parent, puis de ses
- *              ancêtres. Sans décision, l'objet n'est pas exporté.
+ * Marquage   : la valeur est le nom du modèle d'export, qui donne aussi le nom
+ *              du fichier : « Cible » produit « Cible.archimate ». Un objet va
+ *              dans plusieurs exports par plusieurs valeurs : soit plusieurs
+ *              propriétés PROP_EXPORT, soit des noms séparés par SEPARATEUR.
+ *              « -Cible » exclut l'objet de l'export « Cible ». Noms comparés
+ *              sans tenir compte de la casse, des espaces autour ni d'un
+ *              suffixe « .archimate ». Pour chaque export, un objet sans
+ *              marquage le concernant reprend la décision de son dossier
+ *              parent, puis de ses ancêtres. Sans décision, il n'y est pas.
  *              - Vue marquée : exportée avec les concepts qu'elle affiche.
  *              - Dossier marqué : décision transmise à tout son contenu,
  *                sous-dossiers compris, sauf marquage propre contraire.
  *              - Élément marqué : exporté seul, sans ses voisins.
  *              - Relation marquée : exportée avec sa source et sa cible.
+ *              Si un objet porte à la fois « Cible » et « -Cible »,
+ *              l'exclusion l'emporte.
  * Effets     : enregistre le modèle source, après confirmation, pour que
  *              l'export reflète son état courant. Ne le modifie pas.
- *              Élague une copie de travail
- *              temporaire, puis l'enregistre comme fichier d'export : ne
- *              restent que les objets exportés. Aucun fichier d'export n'est
- *              créé si rien n'est marqué ou si le script échoue.
- *              Option demandée au lancement : garder aussi les relations non
- *              dessinées entre concepts conservés, sauf celles exclues.
+ *              Pour chaque export : élague une copie de travail temporaire,
+ *              puis l'enregistre dans le dossier choisi. Un fichier existant
+ *              du même nom est remplacé. Aucun fichier n'est créé pour un
+ *              export vide ou en échec ; les autres exports sont produits.
+ *              Option demandée au lancement, valable pour tous les exports :
+ *              garder aussi les relations non dessinées entre concepts
+ *              conservés, sauf celles exclues.
  * Priorité   : un concept exclu reste exporté s'il est affiché dans une vue
  *              exportée ou s'il est l'extrémité d'une relation exportée, faute
  *              de quoi la vue ou la relation serait cassée. Chaque cas est
  *              signalé dans la console.
  * Limite     : si jArchi ne fournit pas le chemin du fichier du modèle, le
- *              script le demande. Le modèle exporté s'appelle « <source>
- *              (export) ». La copie de travail, ouverte par le chargement, est
- *              refermée via le gestionnaire de modèles d'Archi (API interne).
- *              En cas d'échec, l'alerte finale demande de la fermer sans
- *              l'enregistrer. Tout sous-dossier vide après l'élagage est
- *              supprimé ; seuls les dossiers racines, imposés par Archi, sont
- *              conservés même vides.
+ *              script le demande. Les copies de travail, ouvertes par le
+ *              chargement, sont refermées via le gestionnaire de modèles
+ *              d'Archi (API interne). En cas d'échec, l'alerte finale demande
+ *              de les fermer sans les enregistrer. Tout sous-dossier vide après
+ *              l'élagage est supprimé ; seuls les dossiers racines, imposés par
+ *              Archi, sont conservés même vides. L'ancienne propriété
+ *              « export » (oui/non) n'est plus lue : signalée dans la console.
  */
 load(__DIR__ + "../lib/commun.js");
 
-const PROP_EXPORT = "export";
-const VALEUR_EXPORT = "oui";
-const VALEUR_EXCLUSION = "non";
+const PROP_EXPORT = "nom_modele_export";
+const SEPARATEUR = ";";
+const PREFIXE_EXCLUSION = "-";
+const ANCIENNE_PROP = "export";
 
 const Files   = Java.type("java.nio.file.Files");
 const Paths   = Java.type("java.nio.file.Paths");
@@ -83,14 +92,99 @@ if (!Files.isRegularFile(src)) {
 }
 console.log("Source  : " + model.name + " (" + src + ")");
 
-window.alert("Étape 1/2 : choisis le dossier et le nom du fichier d'EXPORT à créer.");
-let dstPath = window.promptSaveFile({ title: "Fichier d'export", filterExtensions: ["*.archimate"], fileName: "export.archimate" });
-if (!dstPath) { console.log("Annulé : aucun fichier d'export choisi."); exit(); }
-dstPath = String(dstPath);
-if (!/\.archimate$/i.test(dstPath)) dstPath += ".archimate";
-const dst = Paths.get(dstPath).toAbsolutePath();
-if (src.equals(dst)) { window.alert("Le fichier d'export doit être différent du modèle source."); exit(); }
-console.log("Export  : " + dst);
+// Inventaire par parcours de l'arbre d'un modèle : dossiers, concepts, vues.
+// Le parcours ne descend jamais dans une vue : l'élagage ne peut donc pas
+// toucher aux objets graphiques, que find() sur un modèle peut renvoyer.
+// Les sous-dossiers sont notés en ordre postfixe (enfants avant parents) ;
+// les dossiers racines, que le modèle impose, sont notés à part.
+function inventaire(mdl) {
+  const arbre = { vues: [], elements: [], relations: [], dossiers: [], racines: [] };
+  (function parcourir(o, niveau) {
+    $(o).children().each(c => {
+      if (c.type === "folder") { parcourir(c, niveau + 1); return; }
+      if (/-model$/.test(c.type)) arbre.vues.push(c);
+      else if (c.type.endsWith("-relationship")) arbre.relations.push(c);
+      else arbre.elements.push(c);
+    });
+    if (niveau >= 2) arbre.dossiers.push(o);
+    else if (niveau === 1) arbre.racines.push(o);
+  })(mdl, 0);
+  return arbre;
+}
+
+function dossierParent(o) {
+  const p = $(o).parent();
+  if (p.size() === 0) return null;
+  const d = p.first();
+  return d && d.type === "folder" ? d : null;
+}
+
+// 2. Marquage. Chaque valeur de PROP_EXPORT est découpée sur SEPARATEUR.
+// Clé de comparaison : nom normalisé, insensible à la casse.
+const sansSuffixe = s => s.trim().replace(/\.archimate$/i, "").trim();
+const cle = s => s.toLowerCase();
+
+const cacheMarquage = {};
+function marquage(o) {
+  if (o.id in cacheMarquage) return cacheMarquage[o.id];
+  const m = { exports: new Set(), exclusions: new Set() };
+  (o.prop(PROP_EXPORT, true) || []).forEach(val => {
+    String(val).split(SEPARATEUR).forEach(brut => {
+      let nom = brut.trim(), exclu = false;
+      if (nom.startsWith(PREFIXE_EXCLUSION)) { exclu = true; nom = nom.slice(PREFIXE_EXCLUSION.length); }
+      nom = sansSuffixe(nom);
+      if (nom) (exclu ? m.exclusions : m.exports).add(cle(nom));
+    });
+  });
+  return cacheMarquage[o.id] = m;
+}
+
+// Retourne true (exporter), false (exclure) ou null (aucune décision) pour
+// l'export de clé k : marquage propre, sinon héritage du dossier parent.
+const cacheDossiers = {};
+function decision(o, k) {
+  const m = marquage(o);
+  if (m.exclusions.has(k)) return false;
+  if (m.exports.has(k)) return true;
+  const d = dossierParent(o);
+  if (!d) return null;
+  const c = k + "\u0000" + d.id;
+  if (!(c in cacheDossiers)) cacheDossiers[c] = decision(d, k);
+  return cacheDossiers[c];
+}
+
+// 3. Exports demandés : noms relevés sur tout l'arbre du modèle source.
+const source = inventaire(model);
+const tous = [].concat(source.racines, source.dossiers, source.vues, source.elements, source.relations);
+const exportsDemandes = new Map(); // clé → nom tel qu'écrit la première fois
+let anciens = 0;
+tous.forEach(o => {
+  (o.prop(PROP_EXPORT, true) || []).forEach(val => {
+    String(val).split(SEPARATEUR).forEach(brut => {
+      const nom = sansSuffixe(brut);
+      if (nom && !nom.startsWith(PREFIXE_EXCLUSION) && !exportsDemandes.has(cle(nom)))
+        exportsDemandes.set(cle(nom), nom);
+    });
+  });
+  if (o.prop(ANCIENNE_PROP) != null) anciens++;
+});
+if (anciens > 0)
+  console.log("Attention : " + anciens + " objet(s) portent l'ancienne propriété « " + ANCIENNE_PROP +
+              " », ignorée. La remplacer par « " + PROP_EXPORT + " ».");
+if (exportsDemandes.size === 0) {
+  window.alert("Aucun objet ne porte la propriété « " + PROP_EXPORT + " ». Aucun fichier créé.");
+  exit();
+}
+const noms = Array.from(exportsDemandes.values()).sort((a, b) => a.localeCompare(b));
+console.log("Exports demandés (" + noms.length + ") : " + noms.join(", "));
+
+window.alert("Étape 1/2 : choisis le dossier où créer les " + noms.length + " fichier(s) d'export :\n\n" +
+             noms.map(n => "  " + nomDeFichier(n, "archimate")).join("\n") +
+             "\n\nUn fichier existant du même nom sera remplacé.");
+const dossierExport = window.promptOpenDirectory({ title: "Dossier des exports" });
+if (!dossierExport) { console.log("Annulé : aucun dossier choisi."); exit(); }
+const dstDir = Paths.get(String(dossierExport)).toAbsolutePath();
+console.log("Dossier : " + dstDir);
 
 const KEEP_HIDDEN_RELATIONS = window.confirm(
   "Étape 2/2 : garder aussi les relations non dessinées entre éléments exportés ?\n\n" +
@@ -98,6 +192,50 @@ const KEEP_HIDDEN_RELATIONS = window.confirm(
   "Annuler : non, uniquement les relations visibles ou marquées."
 );
 console.log("Relations non dessinées : " + (KEEP_HIDDEN_RELATIONS ? "gardées" : "écartées"));
+
+// 4. Périmètre d'un export, calculé sur le modèle source (lecture seule).
+function perimetre(k) {
+  const keepViews = new Set(), keep = new Set(), forces = [];
+
+  function garder(c, raison) {
+    if (keep.has(c.id)) return;
+    keep.add(c.id);
+    if (raison && decision(c, k) === false)
+      forces.push(c.type + " « " + c.name + " » : exclu, mais gardé car " + raison);
+    if (c.type.endsWith("-relationship")) {
+      garder(c.source, "extrémité d'une relation exportée");
+      garder(c.target, "extrémité d'une relation exportée");
+    }
+  }
+
+  source.vues.filter(v => decision(v, k) === true).forEach(v => {
+    keepViews.add(v.id);
+    $(v).find().each(o => {
+      if (o.concept) garder(o.concept, "affiché dans la vue « " + v.name + " »");
+    });
+  });
+  source.elements.filter(e => decision(e, k) === true).forEach(e => garder(e, null));
+  source.relations.filter(r => decision(r, k) === true).forEach(r => garder(r, null));
+
+  // Option : relations non dessinées entre concepts conservés.
+  // Boucle jusqu'à stabilité, car une relation peut relier une autre relation.
+  let hidden = 0;
+  if (KEEP_HIDDEN_RELATIONS && keep.size > 0) {
+    let added;
+    do {
+      added = 0;
+      source.relations.forEach(r => {
+        if (!keep.has(r.id) && decision(r, k) !== false &&
+            keep.has(r.source.id) && keep.has(r.target.id)) {
+          keep.add(r.id);
+          added++;
+        }
+      });
+      hidden += added;
+    } while (added > 0);
+  }
+  return { keepViews, keep, forces, hidden };
+}
 
 // Referme la copie de travail si Archi l'a ouverte. jArchi n'offre pas de
 // fermeture : on passe par le gestionnaire de modèles d'Archi, en retrouvant
@@ -121,183 +259,123 @@ function fermerCopie(fichier, mdl) {
   try { mdl.close(); return "refermée"; } catch (e) { return "non refermée"; }
 }
 
-// 2. Copie de travail dans un fichier temporaire. Le fichier d'export n'est
-// écrit qu'à la fin, une fois le périmètre validé.
-const tmp = Files.createTempFile("export-partiel-", ".archimate");
-try {
-  Files.copy(src, tmp, REPLACE);
-  const m = $.model.load(tmp.toString());
-  console.log("Copie de travail chargée.");
+const cheminDossier = d => {
+  const parts = [];
+  for (let f = d; f; f = dossierParent(f)) parts.unshift(f.name);
+  return parts.join(" / ");
+};
 
-  // Inventaire par parcours de l'arbre du modèle : dossiers, concepts, vues.
-  // Le parcours ne descend jamais dans une vue : l'élagage ne peut donc pas
-  // toucher aux objets graphiques, que find() sur un modèle peut renvoyer.
-  // Les sous-dossiers sont notés en ordre postfixe (enfants avant parents).
-  // Les dossiers racines, que le modèle impose, en sont exclus.
-  const arbre = { vues: [], elements: [], relations: [], dossiers: [] };
-  (function parcourir(o, niveau) {
-    let objets = 0;
-    $(o).children().each(c => {
-      if (c.type === "folder") { objets += parcourir(c, niveau + 1); return; }
-      objets++;
-      if (/-model$/.test(c.type)) arbre.vues.push(c);
-      else if (c.type.endsWith("-relationship")) arbre.relations.push(c);
-      else arbre.elements.push(c);
-    });
-    if (niveau >= 2) arbre.dossiers.push(o);
-    return objets;
-  })(m, 0);
-  console.log("Inventaire : " + arbre.vues.length + " vue(s), " + arbre.elements.length +
-              " élément(s), " + arbre.relations.length + " relation(s).");
+// 5. Production d'un export : copie de travail temporaire, élaguée, puis
+// déplacée vers le fichier d'export. Le fichier d'export n'est écrit qu'à la
+// fin. Retourne l'état de fermeture de la copie de travail.
+function produire(nom, p, dst) {
+  const tmp = Files.createTempFile("export-partiel-", ".archimate");
+  try {
+    Files.copy(src, tmp, REPLACE);
+    const m = $.model.load(tmp.toString());
+    const arbre = inventaire(m);
 
-  const contenu = v => $(v).find().size();
-  // Supprime chaque objet. Un échec est journalisé : il peut s'agir d'un
-  // objet déjà supprimé en cascade, ou d'un vrai refus.
-  const echecs = [];
-  function supprimer(liste) {
-    let n = 0;
-    liste.forEach(o => {
-      try { o.delete(); n++; }
-      catch (e) { echecs.push(o.type + " « " + o.name + " » : " + e); }
-    });
-    return n;
-  }
-  const cheminDossier = d => {
-    const noms = [];
-    for (let f = d; f; f = dossierParent(f)) noms.unshift(f.name);
-    return noms.join(" / ");
-  };
-
-  // 3. Décision d'export : marquage propre, sinon héritage du dossier parent.
-  // Retourne true (exporter), false (exclure) ou null (aucune décision).
-  function marquage(o) {
-    const val = o.prop(PROP_EXPORT);
-    if (val == null) return null;
-    const v = String(val).trim().toLowerCase();
-    if (v === VALEUR_EXPORT) return true;
-    if (v === VALEUR_EXCLUSION) return false;
-    return null;
-  }
-
-  function dossierParent(o) {
-    const p = $(o).parent();
-    if (p.size() === 0) return null;
-    const d = p.first();
-    return d && d.type === "folder" ? d : null;
-  }
-
-  const cacheDossiers = {};
-  function decision(o) {
-    const propre = marquage(o);
-    if (propre !== null) return propre;
-    const d = dossierParent(o);
-    if (!d) return null;
-    if (!(d.id in cacheDossiers)) cacheDossiers[d.id] = decision(d);
-    return cacheDossiers[d.id];
-  }
-
-  // 4. Périmètre
-  const keepViews = new Set(), keep = new Set(), forces = [];
-
-  function garder(c, raison) {
-    if (keep.has(c.id)) return;
-    keep.add(c.id);
-    if (raison && decision(c) === false)
-      forces.push(c.type + " « " + c.name + " » : exclu, mais gardé car " + raison);
-    if (c.type.endsWith("-relationship")) {
-      garder(c.source, "extrémité d'une relation exportée");
-      garder(c.target, "extrémité d'une relation exportée");
-    }
-  }
-
-  arbre.vues.filter(v => decision(v) === true).forEach(v => {
-    keepViews.add(v.id);
-    $(v).find().each(o => {
-      if (o.concept) garder(o.concept, "affiché dans la vue « " + v.name + " »");
-    });
-  });
-  arbre.elements.filter(e => decision(e) === true).forEach(e => garder(e, null));
-  arbre.relations.filter(r => decision(r) === true).forEach(r => garder(r, null));
-
-  console.log("Marqués : " + keepViews.size + " vue(s), " + keep.size + " concept(s).");
-  if (keepViews.size === 0 && keep.size === 0) {
-    window.alert("Aucun objet marqué « " + PROP_EXPORT + " » à « " + VALEUR_EXPORT +
-                 " », directement ou par son dossier. Aucun fichier créé.");
-    exit();
-  }
-
-  // 4 bis. Option : relations non dessinées entre concepts conservés.
-  // Boucle jusqu'à stabilité, car une relation peut relier une autre relation.
-  let hidden = 0;
-  if (KEEP_HIDDEN_RELATIONS) {
-    let added;
-    do {
-      added = 0;
-      arbre.relations.forEach(r => {
-        if (!keep.has(r.id) && decision(r) !== false &&
-            keep.has(r.source.id) && keep.has(r.target.id)) {
-          keep.add(r.id);
-          added++;
-        }
+    const contenu = v => $(v).find().size();
+    // Supprime chaque objet. Un échec est journalisé : il peut s'agir d'un
+    // objet déjà supprimé en cascade, ou d'un vrai refus.
+    const echecs = [];
+    function supprimer(liste) {
+      let n = 0;
+      liste.forEach(o => {
+        try { o.delete(); n++; }
+        catch (e) { echecs.push(o.type + " « " + o.name + " » : " + e); }
       });
-      hidden += added;
-    } while (added > 0);
-  }
+      return n;
+    }
 
-  // 5. Élagage de la copie. Diagnostic : contenu des vues gardées avant/après.
-  const vuesGardees = arbre.vues.filter(v => keepViews.has(v.id));
-  const avant = vuesGardees.map(contenu);
-  const nV = supprimer(arbre.vues.filter(v => !keepViews.has(v.id)));
-  const nR = supprimer(arbre.relations.filter(r => !keep.has(r.id)));
-  const nE = supprimer(arbre.elements.filter(e => !keep.has(e.id)));
-  // Sous-dossiers vides. L'ordre postfixe vide d'abord les sous-dossiers, ce
-  // qui permet de supprimer ensuite leur parent.
-  let nD = 0;
-  arbre.dossiers.forEach(d => {
-    if ($(d).children().size() === 0) nD += supprimer([d]);
-  });
-  console.log("Supprimés : " + nV + " vue(s), " + nR + " relation(s), " + nE + " élément(s), " +
-              nD + " dossier(s) vide(s).");
-  if (echecs.length > 0) {
-    console.log(echecs.length + " suppression(s) en échec :");
-    echecs.forEach(x => console.log("  " + x));
-  }
-  // Contrôle : nouveau parcours de l'arbre, qui ne voit que ce qui reste.
-  const restants = [];
-  (function verifier(o, niveau) {
-    $(o).children().each(c => {
-      if (c.type !== "folder") return;
-      if (niveau >= 1 && $(c).children().size() === 0) restants.push(c);
-      verifier(c, niveau + 1);
+    // Élagage. Diagnostic : contenu des vues gardées avant/après.
+    const vuesGardees = arbre.vues.filter(v => p.keepViews.has(v.id));
+    const avant = vuesGardees.map(contenu);
+    const nV = supprimer(arbre.vues.filter(v => !p.keepViews.has(v.id)));
+    const nR = supprimer(arbre.relations.filter(r => !p.keep.has(r.id)));
+    const nE = supprimer(arbre.elements.filter(e => !p.keep.has(e.id)));
+    // Sous-dossiers vides. L'ordre postfixe vide d'abord les sous-dossiers, ce
+    // qui permet de supprimer ensuite leur parent.
+    let nD = 0;
+    arbre.dossiers.forEach(d => {
+      if ($(d).children().size() === 0) nD += supprimer([d]);
     });
-  })(m, 0);
-  if (restants.length > 0) {
-    console.log(restants.length + " dossier(s) vide(s) restant(s) :");
-    restants.forEach(d => console.log("  " + cheminDossier(d)));
-  }
-  vuesGardees.forEach((v, i) =>
-    console.log("  Vue « " + v.name + " » : " + avant[i] + " objet(s) avant élagage, " +
-                contenu(v) + " après."));
+    console.log("  Supprimés : " + nV + " vue(s), " + nR + " relation(s), " + nE + " élément(s), " +
+                nD + " dossier(s) vide(s).");
+    if (echecs.length > 0) {
+      console.log("  " + echecs.length + " suppression(s) en échec :");
+      echecs.forEach(x => console.log("    " + x));
+    }
+    // Contrôle : nouveau parcours de l'arbre, qui ne voit que ce qui reste.
+    const restants = [];
+    (function verifier(o, niveau) {
+      $(o).children().each(c => {
+        if (c.type !== "folder") return;
+        if (niveau >= 1 && $(c).children().size() === 0) restants.push(c);
+        verifier(c, niveau + 1);
+      });
+    })(m, 0);
+    if (restants.length > 0) {
+      console.log("  " + restants.length + " dossier(s) vide(s) restant(s) :");
+      restants.forEach(d => console.log("    " + cheminDossier(d)));
+    }
+    vuesGardees.forEach((v, i) =>
+      console.log("  Vue « " + v.name + " » : " + avant[i] + " objet(s) avant élagage, " +
+                  contenu(v) + " après."));
 
-  // 6. Enregistrement : la copie de travail devient le fichier d'export.
-  m.name = model.name + " (export)";
-  m.save();
-  // Le chargement ouvre la copie dans Archi : on la referme avant de déplacer
-  // son fichier, sinon elle resterait ouverte sur un fichier disparu.
-  const fermeture = fermerCopie(tmp, m);
-  console.log("Copie de travail : " + fermeture + ".");
-  Files.move(tmp, dst, REPLACE);
-  console.log("");
-  console.log("Export prêt : " + dst + " (" + keepViews.size + " vues, " + keep.size +
-              " concepts dont " + hidden + " relations non dessinées)");
-  if (forces.length > 0) {
-    console.log("");
-    console.log(forces.length + " objet(s) exclu(s) mais gardé(s) :");
-    forces.forEach(f => console.log("  " + f));
+    // Enregistrement : la copie de travail devient le fichier d'export.
+    m.name = nom;
+    m.save();
+    // Le chargement ouvre la copie dans Archi : on la referme avant de
+    // déplacer son fichier, sinon elle resterait ouverte sur un fichier disparu.
+    const fermeture = fermerCopie(tmp, m);
+    console.log("  Copie de travail : " + fermeture + ".");
+    Files.move(tmp, dst, REPLACE);
+    return fermeture;
+  } finally {
+    Files.deleteIfExists(tmp); // sans effet si le fichier a été déplacé
   }
-  window.alert("Export créé :\n" + dst + (fermeture !== "non refermée" ? "" :
-    "\n\nArchi a ouvert la copie de travail « " + m.name + " ». " +
-    "Ferme-la sans l'enregistrer : l'export est déjà créé."));
-} finally {
-  Files.deleteIfExists(tmp); // sans effet si le fichier a été déplacé
 }
+
+// 6. Boucle sur les exports. Un export vide ou en échec n'arrête pas les autres.
+const crees = [], vides = [], erreurs = [], ouvertes = [];
+noms.forEach(nom => {
+  const dst = dstDir.resolve(nomDeFichier(nom, "archimate"));
+  console.log("");
+  console.log("-- Export « " + nom + " » → " + dst);
+  if (src.equals(dst)) {
+    erreurs.push(nom + " : le fichier d'export serait le modèle source");
+    console.log("  Ignoré : le fichier d'export serait le modèle source.");
+    return;
+  }
+  const p = perimetre(cle(nom));
+  if (p.keepViews.size === 0 && p.keep.size === 0) {
+    vides.push(nom);
+    console.log("  Aucun objet retenu : aucun fichier créé.");
+    return;
+  }
+  console.log("  Périmètre : " + p.keepViews.size + " vue(s), " + p.keep.size + " concept(s) dont " +
+              p.hidden + " relation(s) non dessinée(s).");
+  try {
+    if (produire(nom, p, dst) === "non refermée") ouvertes.push(nom);
+    crees.push(String(dst));
+    if (p.forces.length > 0) {
+      console.log("  " + p.forces.length + " objet(s) exclu(s) mais gardé(s) :");
+      p.forces.forEach(f => console.log("    " + f));
+    }
+  } catch (e) {
+    erreurs.push(nom + " : " + e);
+    console.log("  Échec : " + e);
+  }
+});
+
+console.log("");
+console.log("Exports créés : " + crees.length + "/" + noms.length + ".");
+let bilan = crees.length + " export(s) créé(s) dans :\n" + dstDir;
+if (vides.length > 0) bilan += "\n\nVide(s), non créé(s) : " + vides.join(", ");
+if (erreurs.length > 0) bilan += "\n\nEn échec :\n" + erreurs.join("\n");
+if (ouvertes.length > 0 || erreurs.length > 0)
+  bilan += "\n\nSi Archi a laissé ouverte une copie de travail (" +
+           (ouvertes.length > 0 ? ouvertes.join(", ") : "export en échec") +
+           "), ferme-la sans l'enregistrer.";
+window.alert(bilan);
