@@ -28,6 +28,16 @@ load(__DIR__ + "../lib/commun.js");
 var LONGUEUR_APERCU = 60;   // caractères de valeur affichés dans les messages
 var CONFLITS_AFFICHES = 15; // conflits listés dans la question « écraser ? »
 
+/**
+ * Arrêt avec message dans la console ET dans une fenêtre : la console jArchi
+ * n'est pas toujours ouverte, un arrêt silencieux passerait pour un échec.
+ */
+function arreter(message) {
+    console.log(message);
+    window.alert(message);
+    exit();
+}
+
 function apercu(v) {
     var une = String(v).replace(/\r?\n/g, " ⏎ ");
     return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
@@ -49,7 +59,7 @@ function porteDesProprietes(o) {
 /** Objets de la sélection, objet de vue remplacé par son concept, sans doublon. */
 function objetsSelectionnes() {
     var objets = [], vus = {}, ignores = [];
-    exigerSelection().each(function (o) {
+    $(selection).each(function (o) {
         var cible = lire(o, "concept") || o;
         if (vus[cible.id]) return;
         vus[cible.id] = true;
@@ -63,8 +73,7 @@ function objetsSelectionnes() {
 function choisirSource(objets) {
     var candidats = objets.filter(function (o) { return proprietesDe(o).length > 0; });
     if (candidats.length === 0) {
-        console.error("Aucun objet sélectionné n'a de propriété à copier.");
-        exit();
+        arreter("Aucun objet sélectionné n'a de propriété à copier.");
     }
     if (candidats.length === 1) return candidats[0];
     var source = designer(candidats, "Plusieurs objets sélectionnés ont des propriétés.", function (o) {
@@ -92,8 +101,7 @@ function choisirCles(proprietes) {
     });
     var retenues = cles.filter(function (c) { return demandees.indexOf(c) !== -1; });
     if (retenues.length === 0) {
-        console.log("Aucune clé retenue : copie annulée.");
-        exit();
+        arreter("Aucune clé retenue parmi celles de la source : copie annulée.");
     }
     return retenues;
 }
@@ -140,11 +148,13 @@ function fusionner(actuelles, source, cles, ecraser) {
 
 // ---------------------------------------------------------------------------
 
-exigerModele();
+var AIDE_SELECTION = "Sélectionner l'objet source et au moins un objet cible, " +
+    "dans l'arbre du modèle ou dans une vue ouverte (Ctrl+clic), puis relancer.";
+if ($(selection).size() === 0) arreter("Sélection vide.\n\n" + AIDE_SELECTION);
 var objets = objetsSelectionnes();
 if (objets.length < 2) {
-    console.error("Sélectionner l'objet source et au moins un objet cible.");
-    exit();
+    arreter(objets.length + " objet distinct sélectionné (un objet de vue et son concept comptent pour un).\n\n" +
+        AIDE_SELECTION);
 }
 
 var source = choisirSource(objets);
@@ -174,9 +184,8 @@ if (nbConflits > 0) {
 
 var nbEcritures = nbAjouts + (ecraser ? nbConflits : 0);
 if (nbEcritures === 0) {
-    console.log("Les cibles ont déjà ces propriétés" + (nbConflits > 0 ? " (conflits conservés)" : "") +
+    arreter("Les cibles ont déjà ces propriétés" + (nbConflits > 0 ? " (conflits conservés)" : "") +
         " : modèle inchangé.");
-    exit();
 }
 
 if (!window.confirm("Copier depuis " + decrire(source) + " vers " + cibles.length + " objet(s) :\n\n" +
