@@ -1,0 +1,109 @@
+/*
+ * Objectif   : copier le label (onglet « Label » des propriétés d'un objet de
+ *              vue) d'un objet source et l'ajouter au label d'objets cibles.
+ * Prérequis  : dans une vue ouverte, sélectionner l'objet source et un ou
+ *              plusieurs objets cibles. Objets et connexions acceptés, dans
+ *              une ou plusieurs vues.
+ * Effets     : MODIFIE LES VUES, après confirmation. Le label de la source est
+ *              ajouté à la fin du label de chaque cible, après un retour à la
+ *              ligne (SEPARATEUR). Cible sans label : elle reçoit le label de
+ *              la source tel quel. Le label de la source et les concepts ne
+ *              changent pas. Compte rendu dans la console.
+ * Source     : si un seul objet sélectionné a un label, c'est la source. Si
+ *              plusieurs en ont un, le script demande, objet par objet,
+ *              lequel est la source. L'ordre de sélection n'est pas utilisé,
+ *              car il n'est pas fiable.
+ * Doublon    : une cible dont le label contient déjà celui de la source n'est
+ *              pas modifiée. Relancer le script ne duplique donc rien.
+ * Limite     : un objet qui n'accepte pas de label (note, image…) est ignoré
+ *              et signalé dans la console.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var SEPARATEUR = "\n";     // inséré entre le label existant et le label ajouté
+var LONGUEUR_APERCU = 60;  // caractères de label affichés dans les messages
+
+function apercu(expr) {
+    var une = String(expr).replace(/\r?\n/g, " ⏎ ");
+    return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
+}
+
+function libelleObjet(o) {
+    var nom = lire(o, "name") || "(sans nom)";
+    var vue = lire(o, "view");
+    return nom + " [" + o.type + "]" + (vue ? " — vue « " + vue.name + " »" : "");
+}
+
+/** Objets de vue de la sélection : on écarte les vues et les concepts de l'arbre. */
+function objetsDeVue() {
+    var objets = [], vus = {};
+    exigerSelection().each(function (o) {
+        if (o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model") return;
+        if (!lire(o, "view") || vus[o.id]) return;
+        vus[o.id] = true;
+        objets.push(o);
+    });
+    return objets;
+}
+
+/** Objet source : le seul objet avec un label, sinon celui que l'utilisateur désigne. */
+function choisirSource(objets) {
+    var candidats = objets.filter(function (o) { return lire(o, "labelExpression") !== undefined; });
+    if (candidats.length === 0) {
+        console.error("Aucun objet sélectionné n'a de label à copier.");
+        exit();
+    }
+    if (candidats.length === 1) return candidats[0];
+    for (var i = 0; i < candidats.length; i++) {
+        var o = candidats[i];
+        if (window.confirm("Plusieurs objets sélectionnés ont un label.\n\n" +
+                "Source = " + libelleObjet(o) + " ?\nLabel : « " + apercu(o.labelExpression) + " »")) {
+            return o;
+        }
+    }
+    console.log("Aucune source choisie : copie annulée.");
+    exit();
+}
+
+var objets = objetsDeVue();
+if (objets.length < 2) {
+    console.error("Sélectionner, dans une vue ouverte, l'objet source et au moins un objet cible.");
+    exit();
+}
+
+var source = choisirSource(objets);
+var label = source.labelExpression;
+var cibles = objets.filter(function (o) { return o.id !== source.id; });
+
+if (!window.confirm("Ajouter le label\n« " + apercu(label) + " »\n" +
+        "de " + libelleObjet(source) + "\nà " + cibles.length + " objet(s) ?")) {
+    console.log("Copie annulée.");
+    exit();
+}
+
+titre("Ajout du label");
+console.log("Source : " + libelleObjet(source));
+console.log("Label  : « " + apercu(label) + " »");
+var modifies = 0, inchanges = 0, ignores = 0;
+cibles.forEach(function (o) {
+    var existant = lire(o, "labelExpression");
+    if (existant !== undefined && String(existant).indexOf(label) !== -1) {
+        inchanges++;
+        console.log("  déjà présent : " + libelleObjet(o));
+        return;
+    }
+    var attendu = existant === undefined ? label : existant + SEPARATEUR + label;
+    try {
+        o.labelExpression = attendu;
+    } catch (err) {
+        // objet sans label possible : constaté par la relecture ci-dessous
+    }
+    if (lire(o, "labelExpression") === attendu) {
+        modifies++;
+        console.log("  ajouté       : " + libelleObjet(o));
+    } else {
+        ignores++;
+        console.log("  ignoré       : " + libelleObjet(o) + " (pas de label possible)");
+    }
+});
+console.log(modifies + " objet(s) modifié(s), " + inchanges + " déjà à jour, " + ignores + " ignoré(s).");
