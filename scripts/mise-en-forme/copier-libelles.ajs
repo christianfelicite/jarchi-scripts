@@ -1,26 +1,27 @@
 /*
- * Objectif   : copier l'expression de libellé (onglet « Libellé » des
- *              propriétés d'un objet de vue) d'un objet vers d'autres objets.
- * Prérequis  : dans une vue ouverte, sélectionner l'objet modèle, qui porte
- *              l'expression, et les objets cibles, qui n'en portent pas.
- *              Objets et connexions acceptés, dans une ou plusieurs vues.
- * Effets     : MODIFIE LES VUES, après confirmation. Pose l'expression de
- *              l'objet modèle sur chaque cible. Ne touche ni aux concepts
- *              ni aux objets qui ont déjà une expression. Compte rendu dans
- *              la console.
- * Source     : l'expression non vide portée par les objets sélectionnés.
- *              Plusieurs objets peuvent la porter s'ils ont la même. Deux
- *              expressions différentes dans la sélection : arrêt, sans
- *              modification, avec la liste des expressions trouvées. L'ordre
- *              de sélection n'est pas utilisé, car il n'est pas fiable.
- * Cibles     : les objets sélectionnés sans expression. Pour remplacer une
- *              expression existante, l'effacer d'abord dans Archi.
- * Limite     : un objet qui n'accepte pas d'expression (note, image…) est
- *              ignoré et signalé dans la console.
+ * Objectif   : copier le label (onglet « Label » des propriétés d'un objet de
+ *              vue) d'un objet source et l'ajouter au label d'objets cibles.
+ * Prérequis  : dans une vue ouverte, sélectionner l'objet source et un ou
+ *              plusieurs objets cibles. Objets et connexions acceptés, dans
+ *              une ou plusieurs vues.
+ * Effets     : MODIFIE LES VUES, après confirmation. Le label de la source est
+ *              ajouté à la fin du label de chaque cible, après un retour à la
+ *              ligne (SEPARATEUR). Cible sans label : elle reçoit le label de
+ *              la source tel quel. Le label de la source et les concepts ne
+ *              changent pas. Compte rendu dans la console.
+ * Source     : si un seul objet sélectionné a un label, c'est la source. Si
+ *              plusieurs en ont un, le script demande, objet par objet,
+ *              lequel est la source. L'ordre de sélection n'est pas utilisé,
+ *              car il n'est pas fiable.
+ * Doublon    : une cible dont le label contient déjà celui de la source n'est
+ *              pas modifiée. Relancer le script ne duplique donc rien.
+ * Limite     : un objet qui n'accepte pas de label (note, image…) est ignoré
+ *              et signalé dans la console.
  */
 load(__DIR__ + "../lib/commun.js");
 
-var LONGUEUR_APERCU = 60; // caractères d'expression affichés dans les messages
+var SEPARATEUR = "\n";     // inséré entre le label existant et le label ajouté
+var LONGUEUR_APERCU = 60;  // caractères de label affichés dans les messages
 
 function apercu(expr) {
     var une = String(expr).replace(/\r?\n/g, " ⏎ ");
@@ -45,64 +46,64 @@ function objetsDeVue() {
     return objets;
 }
 
+/** Objet source : le seul objet avec un label, sinon celui que l'utilisateur désigne. */
+function choisirSource(objets) {
+    var candidats = objets.filter(function (o) { return lire(o, "labelExpression") !== undefined; });
+    if (candidats.length === 0) {
+        console.error("Aucun objet sélectionné n'a de label à copier.");
+        exit();
+    }
+    if (candidats.length === 1) return candidats[0];
+    for (var i = 0; i < candidats.length; i++) {
+        var o = candidats[i];
+        if (window.confirm("Plusieurs objets sélectionnés ont un label.\n\n" +
+                "Source = " + libelleObjet(o) + " ?\nLabel : « " + apercu(o.labelExpression) + " »")) {
+            return o;
+        }
+    }
+    console.log("Aucune source choisie : copie annulée.");
+    exit();
+}
+
 var objets = objetsDeVue();
 if (objets.length < 2) {
-    console.error("Sélectionner, dans une vue ouverte, l'objet modèle et au moins un objet cible.");
+    console.error("Sélectionner, dans une vue ouverte, l'objet source et au moins un objet cible.");
     exit();
 }
 
-var expressions = {}, distinctes = [], cibles = [];
-objets.forEach(function (o) {
-    var e = lire(o, "labelExpression");
-    if (e === undefined) {
-        cibles.push(o);
-    } else if (!expressions.hasOwnProperty(e)) {
-        expressions[e] = libelleObjet(o);
-        distinctes.push(e);
-    }
-});
+var source = choisirSource(objets);
+var label = source.labelExpression;
+var cibles = objets.filter(function (o) { return o.id !== source.id; });
 
-if (distinctes.length === 0) {
-    console.error("Aucun objet sélectionné ne porte d'expression de libellé à copier.");
-    exit();
-}
-if (distinctes.length > 1) {
-    titre("Copie interrompue : plusieurs expressions dans la sélection");
-    distinctes.forEach(function (e) {
-        console.log("- « " + apercu(e) + " » sur " + expressions[e]);
-    });
-    window.alert("La sélection contient " + distinctes.length + " expressions de libellé différentes.\n" +
-        "Ne garder qu'un objet modèle (ou des objets à l'expression identique), puis relancer.\n" +
-        "Détail dans la console.");
-    exit();
-}
-if (cibles.length === 0) {
-    window.alert("Tous les objets sélectionnés portent déjà cette expression : rien à copier.");
-    exit();
-}
-
-var source = distinctes[0];
-if (!window.confirm("Copier l'expression de libellé\n« " + apercu(source) + " »\n" +
-        "depuis " + expressions[source] + "\nvers " + cibles.length + " objet(s) ?")) {
+if (!window.confirm("Ajouter le label\n« " + apercu(label) + " »\n" +
+        "de " + libelleObjet(source) + "\nà " + cibles.length + " objet(s) ?")) {
     console.log("Copie annulée.");
     exit();
 }
 
-titre("Copie de l'expression de libellé");
-console.log("Expression : « " + apercu(source) + " »");
-var copies = 0, ignores = 0;
+titre("Ajout du label");
+console.log("Source : " + libelleObjet(source));
+console.log("Label  : « " + apercu(label) + " »");
+var modifies = 0, inchanges = 0, ignores = 0;
 cibles.forEach(function (o) {
-    try {
-        o.labelExpression = source;
-    } catch (err) {
-        // objet sans expression de libellé : constaté par la relecture ci-dessous
+    var existant = lire(o, "labelExpression");
+    if (existant !== undefined && String(existant).indexOf(label) !== -1) {
+        inchanges++;
+        console.log("  déjà présent : " + libelleObjet(o));
+        return;
     }
-    if (lire(o, "labelExpression") === source) {
-        copies++;
-        console.log("  copié   : " + libelleObjet(o));
+    var attendu = existant === undefined ? label : existant + SEPARATEUR + label;
+    try {
+        o.labelExpression = attendu;
+    } catch (err) {
+        // objet sans label possible : constaté par la relecture ci-dessous
+    }
+    if (lire(o, "labelExpression") === attendu) {
+        modifies++;
+        console.log("  ajouté       : " + libelleObjet(o));
     } else {
         ignores++;
-        console.log("  ignoré  : " + libelleObjet(o) + " (pas d'expression possible)");
+        console.log("  ignoré       : " + libelleObjet(o) + " (pas de label possible)");
     }
 });
-console.log(copies + " objet(s) modifié(s), " + ignores + " ignoré(s).");
+console.log(modifies + " objet(s) modifié(s), " + inchanges + " déjà à jour, " + ignores + " ignoré(s).");
