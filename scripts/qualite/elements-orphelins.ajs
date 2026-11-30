@@ -1,21 +1,90 @@
 /*
- * Objectif   : lister les éléments sans aucune relation.
+ * Objectif   : filtrer l'arbre du modèle pour n'afficher que les éléments sans
+ *              aucune relation, dans leurs dossiers.
  * Prérequis  : un modèle sélectionné.
- * Effets     : aucun. Lecture seule.
+ * Effets     : aucun sur le modèle. Lecture seule. Seul l'affichage de l'arbre
+ *              change.
+ *
+ * Bascule : relancer le script retire le filtre.
+ * Le filtre est évalué en continu : un élément qui reçoit une relation
+ * disparaît de l'arbre au rafraîchissement suivant, et inversement.
+ * Les relations et les vues sont masquées ; les autres modèles ouverts ne sont
+ * pas filtrés. Le filtre se combine avec la barre de recherche d'Archi.
+ * Le filtre ne survit pas à la fermeture d'Archi.
  */
 load(__DIR__ + "../lib/commun.js");
+
+var ITreeModelView = Java.type("com.archimatetool.editor.views.tree.ITreeModelView");
+var IEditorModelManager = Java.type("com.archimatetool.editor.model.IEditorModelManager");
+var ViewerFilter = Java.type("org.eclipse.jface.viewers.ViewerFilter");
+var AbstractTreeViewer = Java.type("org.eclipse.jface.viewers.AbstractTreeViewer");
+var IArchimateModel = Java.type("com.archimatetool.model.IArchimateModel");
+var IArchimateElement = Java.type("com.archimatetool.model.IArchimateElement");
+var IFolder = Java.type("com.archimatetool.model.IFolder");
+
+// Clé sous laquelle le filtre est rangé sur l'arbre, pour le retrouver au lancement suivant.
+var CLE = "jarchi-scripts.elements-orphelins";
 
 exigerModele();
 console.clear();
 titre("Éléments orphelins");
 
-var orphelins = $("element").filter(function (e) {
+var arbre = workbenchwindow.getActivePage().showView(ITreeModelView.ID).getViewer();
+
+var actif = arbre.getData(CLE);
+if (actif) {
+    arbre.removeFilter(actif);
+    arbre.setData(CLE, null);
+    console.log("Filtre retiré : l'arbre affiche de nouveau tout le modèle.");
+    exit();
+}
+
+var idModele = String(model.id);
+
+function estOrphelin(element) {
+    return element.getSourceRelationships().isEmpty()
+        && element.getTargetRelationships().isEmpty();
+}
+
+/** Un dossier reste visible s'il contient, à une profondeur quelconque, un orphelin. */
+function contientOrphelin(dossier) {
+    var elements = dossier.getElements();
+    for (var i = 0; i < elements.size(); i++) {
+        var o = elements.get(i);
+        if (o instanceof IArchimateElement && estOrphelin(o)) return true;
+    }
+    var sousDossiers = dossier.getFolders();
+    for (var j = 0; j < sousDossiers.size(); j++) {
+        if (contientOrphelin(sousDossiers.get(j))) return true;
+    }
+    return false;
+}
+
+var Filtre = Java.extend(ViewerFilter, {
+    select: function (viewer, parent, o) {
+        if (o instanceof IArchimateModel) return true;
+        var m = o.getArchimateModel ? o.getArchimateModel() : null;
+        if (!m || String(m.getId()) !== idModele) return true;
+        if (o instanceof IArchimateElement) return estOrphelin(o);
+        if (o instanceof IFolder) return contientOrphelin(o);
+        return false;
+    }
+});
+
+var filtre = new Filtre();
+arbre.addFilter(filtre);
+arbre.setData(CLE, filtre);
+
+var modeles = IEditorModelManager.INSTANCE.getModels();
+for (var i = 0; i < modeles.size(); i++) {
+    if (String(modeles.get(i).getId()) === idModele) {
+        arbre.expandToLevel(modeles.get(i), AbstractTreeViewer.ALL_LEVELS);
+    }
+}
+
+var nombre = $("element").filter(function (e) {
     return $(e).rels().size() === 0;
-});
+}).size();
 
-orphelins.each(function (e) {
-    console.log(e.type + "\t" + e.name);
-});
-
-console.log("");
-console.log(orphelins.size() + " élément(s) sans relation.");
+console.log(nombre + " élément(s) sans relation affiché(s) dans l'arbre.");
+console.log("Relancer le script pour retirer le filtre.");
