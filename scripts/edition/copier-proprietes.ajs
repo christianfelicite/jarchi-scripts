@@ -79,7 +79,10 @@ function objetsSelectionnes() {
 function choisirSource(objets) {
     var candidats = objets.filter(function (o) { return proprietesDe(o).length > 0; });
     if (candidats.length === 0) {
-        arreter("Aucun objet sélectionné n'a de propriété à copier.");
+        arreter("Aucun objet sélectionné n'a de propriété à copier (onglet « Propriétés » d'Archi).\n\n" +
+            objets.map(function (o) { return "- " + decrire(o) + " : 0 propriété"; }).join("\n") +
+            "\n\nNom, documentation, type d'accès, force ou sens d'une relation sont des attributs, " +
+            "pas des propriétés : ce script ne les copie pas.");
     }
     if (candidats.length === 1) return candidats[0];
     var source = designer(candidats, "Plusieurs objets sélectionnés ont des propriétés.", function (o) {
