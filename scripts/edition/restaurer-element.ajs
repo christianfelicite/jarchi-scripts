@@ -25,11 +25,6 @@ load(__DIR__ + "../lib/commun.js");
 load(__DIR__ + "../lib/tableau.js");
 load(__DIR__ + "../lib/git.js");
 
-var DocumentBuilderFactory = Java.type("javax.xml.parsers.DocumentBuilderFactory");
-var InputSource = Java.type("org.xml.sax.InputSource");
-var StringReader = Java.type("java.io.StringReader");
-var Node = Java.type("org.w3c.dom.Node");
-
 var LONGUEUR_APERCU = 60;
 
 // ---------------------------------------------------------------------------
@@ -56,34 +51,53 @@ function etatActuel(c) {
     };
 }
 
+var ENTITES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+
+/** Texte XML décodé : entités nommées et numériques (&#xA; = saut de ligne). */
+function decoderXml(v) {
+    return String(v).replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);/g, function (tout, e) {
+        if (e.charAt(0) !== "#") return ENTITES.hasOwnProperty(e) ? ENTITES[e] : tout;
+        var code = e.charAt(1) === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return String.fromCharCode(code);
+    });
+}
+
+/** Attributs d'une balise ouvrante : { nom: valeur décodée }. */
+function attributs(balise) {
+    var r = {}, m, motif = /([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
+    while ((m = motif.exec(balise)) !== null) {
+        r[m[1]] = decoderXml(m[3] !== undefined ? m[3] : m[4]);
+    }
+    return r;
+}
+
 /**
  * État du concept dans le fichier XML coArchi 1 d'un commit. Sérialisation
  * EMF : documentation en attribut, propriétés en balises <properties key value/>.
  * La forme du format .archimate (balises <documentation> et <property>) est
- * acceptée aussi.
+ * acceptée aussi. Le fichier est produit par EMF : une lecture par motifs
+ * suffit, sans analyseur XML Java.
  */
 function etatAuCommit(xml, id) {
-    var fabrique = DocumentBuilderFactory.newInstance();
-    fabrique.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-    var racine = fabrique.newDocumentBuilder().parse(new InputSource(new StringReader(xml))).getDocumentElement();
-    if (String(racine.getAttribute("id")) !== String(id)) {
-        throw new Error("Le fichier du commit ne correspond pas à l'élément (identifiant " + racine.getAttribute("id") + ").");
+    xml = String(xml).replace(/<!--[\s\S]*?-->/g, "").replace(/<\?[\s\S]*?\?>/g, "");
+    var ouvrante = /<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/.exec(xml);
+    if (!ouvrante) throw new Error("Fichier du commit illisible : aucune balise trouvée.");
+    var racine = attributs(ouvrante[2]);
+    if (racine.id !== String(id)) {
+        throw new Error("Le fichier du commit ne correspond pas à l'élément (identifiant " + racine.id + ").");
     }
+    var corps = xml.slice(ouvrante.index + ouvrante[0].length);
     var etat = {
-        nom: String(racine.getAttribute("name")),
-        documentation: normaliser(racine.getAttribute("documentation")),
+        nom: texte(racine.name),
+        documentation: normaliser(racine.documentation),
         proprietes: []
     };
-    var enfants = racine.getChildNodes();
-    for (var i = 0; i < enfants.getLength(); i++) {
-        var n = enfants.item(i);
-        if (n.getNodeType() !== Node.ELEMENT_NODE) continue;
-        var balise = String(n.getNodeName());
-        if (balise === "documentation") {
-            etat.documentation = normaliser(n.getTextContent());
-        } else if (balise === "properties" || balise === "property") {
-            etat.proprietes.push([String(n.getAttribute("key")), String(n.getAttribute("value"))]);
-        }
+    var doc = /<documentation\s*>([\s\S]*?)<\/documentation>/.exec(corps);
+    if (doc) etat.documentation = normaliser(decoderXml(doc[1]));
+    var m, motif = /<(?:properties|property)\b([^>]*?)\/?>/g;
+    while ((m = motif.exec(corps)) !== null) {
+        var a = attributs(m[1]);
+        etat.proprietes.push([texte(a.key), texte(a.value)]);
     }
     return etat;
 }
@@ -151,58 +165,54 @@ function appliquer(c, etat, d) {
 
 // ---------------------------------------------------------------------------
 
+/** Déroulé, après la vérification de la sélection. Les erreurs sont rapportées par l'appelant. */
+function restaurer(h) {
+    if ($(h.concept).filter("concept").size() === 0) {
+        console.error("Restauration possible pour un élément ou une relation uniquement, pas pour : " +
+            libelleType(h.concept.type) + ".");
+        return;
+    }
+
+    var commit = fenetreHistorique(h, {
+        libelle: "Restaurer cet état…",
+        refus: function (c) {
+            return c.cheminApres ? null :
+                "Ce commit supprime l'élément : il n'y a pas d'état à restaurer. Choisir un commit antérieur.";
+        }
+    });
+    if (!commit) {
+        console.log("Fenêtre fermée sans restaurer : modèle inchangé.");
+        return;
+    }
+
+    var cible = etatAuCommit(fichierAuCommit(h.depot, commit, commit.cheminApres), h.concept.id);
+    var d = differences(etatActuel(h.concept), cible);
+    var libelleCommit = commit.court + " du " + commit.date + " (" + commit.auteur + ") : " + commit.message;
+    if (d.lignes.length === 0) {
+        console.log("L'élément est déjà dans l'état du commit " + libelleCommit + ". Modèle inchangé.");
+        window.alert("L'élément est déjà dans l'état de ce commit. Rien à restaurer.");
+        return;
+    }
+
+    if (!window.confirm("Restaurer l'état du commit " + libelleCommit + "\n\n" +
+            d.lignes.length + " modification(s) :\n\n" + d.lignes.join("\n") + "\n\nAppliquer ?")) {
+        console.log("Récapitulatif refusé : modèle inchangé.");
+        return;
+    }
+
+    titre("Restauration — commit " + libelleCommit);
+    appliquer(h.concept, cible, d);
+    d.lignes.forEach(function (l) { console.log("Appliqué : " + l); });
+    console.log(d.lignes.length + " modification(s) appliquée(s). À valider par « Commit » dans coArchi.");
+}
+
 exigerModele();
 console.clear();
 titre("Restaurer l'élément");
 
-var h = historiqueDeLaSelection();
-if ($(h.concept).filter("concept").size() === 0) {
-    console.error("Restauration possible pour un élément ou une relation uniquement, pas pour : " +
-        libelleType(h.concept.type) + ".");
-    exit();
-}
-
-var commit = fenetreHistorique(h, {
-    libelle: "Restaurer cet état…",
-    refus: function (c) {
-        return c.cheminApres ? null :
-            "Ce commit supprime l'élément : il n'y a pas d'état à restaurer. Choisir un commit antérieur.";
-    }
-});
-if (!commit) {
-    console.log("Fenêtre fermée sans restaurer : modèle inchangé.");
-    exit();
-}
-
-var cible, avant;
+var historiqueElement = historiqueDeLaSelection();
 try {
-    cible = etatAuCommit(fichierAuCommit(h.depot, commit, commit.cheminApres), h.concept.id);
-    avant = etatActuel(h.concept);
+    restaurer(historiqueElement);
 } catch (e) {
-    console.error("Lecture de l'état au commit " + commit.court + " impossible : " + e.message);
-    exit();
+    signaler(e);
 }
-
-var d = differences(avant, cible);
-var libelleCommit = commit.court + " du " + commit.date + " (" + commit.auteur + ") : " + commit.message;
-if (d.lignes.length === 0) {
-    console.log("L'élément est déjà dans l'état du commit " + libelleCommit + ". Modèle inchangé.");
-    window.alert("L'élément est déjà dans l'état de ce commit. Rien à restaurer.");
-    exit();
-}
-
-if (!window.confirm("Restaurer l'état du commit " + libelleCommit + "\n\n" +
-        d.lignes.length + " modification(s) :\n\n" + d.lignes.join("\n") + "\n\nAppliquer ?")) {
-    console.log("Récapitulatif refusé : modèle inchangé.");
-    exit();
-}
-
-titre("Restauration — commit " + libelleCommit);
-try {
-    appliquer(h.concept, cible, d);
-} catch (e) {
-    console.error("Échec de la restauration : " + e);
-    exit();
-}
-d.lignes.forEach(function (l) { console.log("Appliqué : " + l); });
-console.log(d.lignes.length + " modification(s) appliquée(s). À valider par « Commit » dans coArchi.");
