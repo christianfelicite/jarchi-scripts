@@ -11,19 +11,44 @@
  * Chaîne     : un objet est lié à son parent graphique si ce parent est un
  *              élément de la même couche. Un groupe, une note ou un élément
  *              d'une autre couche interrompt la chaîne.
- * Niveau     : 0 pour un objet sans parent lié, sinon niveau du parent + 1.
- * Profondeur : nombre de conteneurs graphiques au-dessus de l'objet, quels
- *              qu'ils soient (élément de toute couche, groupe). 0 pour un
- *              objet posé directement sur la vue.
+ * Référence  : la propriété PROP_NIVEAU de l'élément (entier ≥ 0) fixe sa
+ *              place dans l'imbrication, 0 étant le plus à l'extérieur. Elle
+ *              remplace le niveau (intérieur clair) ou la profondeur
+ *              (extérieur clair) calculés. Le dégradé reste dans le même sens :
+ *              plus la valeur est grande, plus l'objet est clair en intérieur
+ *              clair, et foncé en extérieur clair. Propriété absente : valeur
+ *              calculée. Valeur non entière : valeur calculée, signalée dans
+ *              la console.
+ * Exclusion  : PROP_NIVEAU = VALEUR_EXCLU (casse indifférente) exclut l'objet
+ *              du dégradé : il est traité comme un rang 0, donc garde sa
+ *              couleur, ou retrouve celle de sa couche s'il porte une teinte de
+ *              ce script. Il compte toujours dans l'imbrication : ses enfants
+ *              et la profondeur max sont calculés comme s'il n'était pas exclu.
+ * Niveau     : valeur de PROP_NIVEAU si elle est valide ; sinon 0 pour un
+ *              objet sans parent lié, sinon niveau du parent + 1. Un élément
+ *              imbriqué sans propriété prolonge donc le niveau de référence de
+ *              son conteneur.
+ * Profondeur : valeur de PROP_NIVEAU si elle est valide ; sinon profondeur
+ *              du conteneur en couche le plus proche + nombre de conteneurs
+ *              graphiques qui l'en séparent (groupes compris) ; sans un tel
+ *              conteneur, nombre de conteneurs graphiques au-dessus de
+ *              l'objet. 0 pour un objet posé directement sur la vue. Un objet
+ *              imbriqué sans propriété prolonge donc la profondeur de
+ *              référence de son conteneur, quelle que soit la couche.
  * Sens       : choisi au lancement.
  *              - Intérieur clair : rang = niveau. Le niveau 0 garde la couleur
  *                de la couche, les niveaux suivants s'éclaircissent. Deux
  *                objets d'une même couche au même niveau ont la même couleur.
- *              - Extérieur clair : rang = profondeur la plus grande de la vue
- *                − profondeur. Les objets les plus profonds gardent la couleur
+ *              - Extérieur clair : rang = profondeur la plus grande des vues
+ *                sélectionnées − profondeur. Les objets les plus profonds gardent la couleur
  *                de leur couche ; chaque niveau au-dessus, compté depuis
  *                l'extérieur, reçoit la même part de blanc, quelle que soit la
- *                couche et objets isolés compris.
+ *                couche et objets isolés compris. Deux objets d'une même
+ *                couche à la même profondeur ont la même couleur, dans toutes
+ *                les vues traitées ensemble. Une vue peu imbriquée traitée avec
+ *                une vue plus profonde ressort donc plus claire. Limite : la
+ *                profondeur la plus grande dépend de la sélection ; traiter
+ *                les vues en une seule fois pour garder des couleurs communes.
  *              Couleur de base : la couleur par défaut de la couche (COULEURS,
  *              lib). Une couleur personnalisée sur un objet de rang 1 et plus
  *              est donc remplacée.
@@ -41,6 +66,8 @@ load(__DIR__ + "../lib/commun.js");
 
 var PAS = 0.20;        // part de blanc ajoutée par rang
 var BLANC_MAX = 0.85;  // plafond : la couleur ne devient jamais tout à fait blanche
+var PROP_NIVEAU = "niveau_degrade"; // propriété de l'élément qui fixe son niveau de référence
+var VALEUR_EXCLU = "exclu";         // valeur de PROP_NIVEAU qui exclut l'objet du dégradé
 
 function normaliser(c) {
     return c ? String(c).trim().toLowerCase() : null;
@@ -58,6 +85,24 @@ function couleurRang(base, n) {
         var x = Math.round(c + (255 - c) * f);
         return ("0" + x.toString(16)).slice(-2);
     }).join("");
+}
+
+/**
+ * Niveau de référence lu dans PROP_NIVEAU : entier ≥ 0, null si la propriété
+ * est absente, vide ou vaut VALEUR_EXCLU, NaN si sa valeur n'est pas un
+ * entier ≥ 0.
+ */
+function niveauReference(c) {
+    var v = c.prop(PROP_NIVEAU);
+    if (v === null || v === undefined || String(v).trim() === "" || estExclu(c)) return null;
+    v = String(v).trim();
+    return /^\d+$/.test(v) ? parseInt(v, 10) : NaN;
+}
+
+/** Vrai si PROP_NIVEAU vaut VALEUR_EXCLU. */
+function estExclu(c) {
+    var v = c.prop(PROP_NIVEAU);
+    return v !== null && v !== undefined && String(v).trim().toLowerCase() === VALEUR_EXCLU;
 }
 
 /** Vrai si la couleur est une teinte que ce script produit pour la couche k. */
@@ -85,47 +130,68 @@ var EXTERIEUR_CLAIR = window.confirm(
     "Annuler : intérieur clair. Le conteneur garde la couleur de la couche, " +
     "les objets imbriqués s'éclaircissent."
 );
-console.log("Sens : " + (EXTERIEUR_CLAIR ? "extérieur clair (rang = profondeur max de la vue − profondeur)" : "intérieur clair (rang = niveau)"));
+console.log("Sens : " + (EXTERIEUR_CLAIR ? "extérieur clair (rang = profondeur max des vues sélectionnées − profondeur)" : "intérieur clair (rang = niveau)"));
 
 // 2. Inventaire des objets en couche, avec leur niveau.
-var noeuds = [];
+var noeuds = [], invalides = [];
 
-function parcourir(vue, parent, chaine, prof) {
+// chaine : dernier conteneur en couche, null après un groupe ou une note
+// (niveau, même couche requise). ancetre : conteneur en couche le plus proche,
+// groupes traversés (profondeur, toute couche).
+function parcourir(vue, parent, chaine, ancetre, prof) {
     $(parent).children().each(function (o) {
         var c = lire(o, "concept");
         var noeud = null;
         if (c && !/-relationship$/.test(c.type) && couche(c.type) !== "autre") {
             var k = couche(c.type);
             var lie = chaine && chaine.couche === k ? chaine : null;
+            var ref = niveauReference(c);
+            if (ref !== null && isNaN(ref)) {
+                invalides.push("« " + c.name + " » (vue « " + vue.name + " ») : " +
+                    PROP_NIVEAU + " = « " + c.prop(PROP_NIVEAU) + " »");
+                ref = null;
+            }
             noeud = {
                 o: o,
                 couche: k,
-                vue: vue.id,
-                niveau: lie ? lie.niveau + 1 : 0,
-                profondeur: prof
+                reference: ref,
+                exclu: estExclu(c),
+                niveau: ref !== null ? ref : (lie ? lie.niveau + 1 : 0),
+                profondeur: ref !== null ? ref
+                    : ancetre ? ancetre.profondeur + (prof - ancetre.etage) : prof,
+                etage: prof
             };
             noeuds.push(noeud);
         }
-        parcourir(vue, o, noeud, prof + 1);
+        parcourir(vue, o, noeud, noeud || ancetre, prof + 1);
     });
 }
-vues.forEach(function (v) { parcourir(v, v, null, 0); });
+vues.forEach(function (v) { parcourir(v, v, null, null, 0); });
 
-// Profondeur la plus grande de chaque vue.
-var profondeurMax = {};
-noeuds.forEach(function (n) {
-    profondeurMax[n.vue] = Math.max(profondeurMax[n.vue] || 0, n.profondeur);
-});
+var nbReference = noeuds.filter(function (n) { return n.reference !== null; }).length;
+var nbExclus = noeuds.filter(function (n) { return n.exclu; }).length;
+console.log("Valeur de référence (" + PROP_NIVEAU + ") : " + nbReference + " objet(s) ; exclu(s) : " +
+    nbExclus + " objet(s) ; valeur calculée : " + (noeuds.length - nbReference - nbExclus) + " objet(s).");
+if (invalides.length > 0) {
+    console.error(invalides.length + " valeur(s) de " + PROP_NIVEAU + " non entière(s), valeur calculée à la place :");
+    invalides.forEach(function (t) { console.error("  " + t); });
+}
 
-// 3. Plan : couleur cible de chaque objet, sans rien modifier. Rang 0 :
-// seule une teinte du script est remplacée par la couleur de la couche.
+// Profondeur la plus grande, commune à toutes les vues sélectionnées.
+var profondeurMax = 0;
+noeuds.forEach(function (n) { profondeurMax = Math.max(profondeurMax, n.profondeur); });
+if (EXTERIEUR_CLAIR) console.log("Profondeur max commune : " + profondeurMax);
+
+// 3. Plan : couleur cible de chaque objet, sans rien modifier. Rang 0 et
+// objet exclu : seule une teinte du script est remplacée par la couleur de la
+// couche.
 var plan = [], parRang = {};
 noeuds.forEach(function (n) {
-    var rang = EXTERIEUR_CLAIR ? profondeurMax[n.vue] - n.profondeur : n.niveau;
-    parRang[rang] = (parRang[rang] || 0) + 1;
+    var rang = EXTERIEUR_CLAIR ? profondeurMax - n.profondeur : n.niveau;
+    if (!n.exclu) parRang[rang] = (parRang[rang] || 0) + 1;
     var actuelle = normaliser(lire(n.o, "fillColor"));
     var cible;
-    if (rang === 0) {
+    if (rang === 0 || n.exclu) {
         if (!actuelle || !estTeinte(actuelle, n.couche)) return;
         cible = normaliser(COULEURS[n.couche]);
     } else {
