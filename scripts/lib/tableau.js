@@ -35,6 +35,11 @@ function texte(v) {
     return v === undefined || v === null ? "" : String(v);
 }
 
+/** Fins de ligne unifiées, pour comparer deux textes saisis. */
+function normaliser(v) {
+    return texte(v).replace(/\r\n?/g, "\n");
+}
+
 /** Texte sur une ligne, pour une cellule de tableau. */
 function enLigne(v) {
     return texte(v).replace(/\s*[\r\n]+\s*/g, " ");
@@ -100,6 +105,30 @@ function extremites(r, ligne) {
 /** Colonne en lecture seule : titre et champ de la ligne. */
 function colonne(titre, champ) {
     return { titre: titre, valeur: function (l) { return texte(l[champ]); } };
+}
+
+// ---------------------------------------------------------------------------
+// Erreurs
+
+/**
+ * Une erreur levée dans un écouteur SWT est captée par Archi et inscrite dans
+ * son journal d'erreurs, sans rien afficher : on la rapporte ici.
+ */
+function signaler(erreur) {
+    var message = String(erreur) + (erreur && erreur.stack ? "\n" + erreur.stack : "");
+    console.error("Erreur dans la fenêtre : " + message);
+    window.alert("Erreur dans la fenêtre :\n\n" + String(erreur) + "\n\nDétail dans la console jArchi.");
+}
+
+/** widget.addListener(type, fn), erreurs rapportées par signaler(). */
+function ecouter(widget, type, fn) {
+    widget.addListener(type, function (e) {
+        try {
+            fn(e);
+        } catch (erreur) {
+            signaler(erreur);
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,218 @@
+/*
+ * Objectif   : rendre à l'élément sélectionné le nom, la documentation et les
+ *              propriétés qu'il avait à un commit choisi dans son historique
+ *              Git (coArchi 1).
+ * Prérequis  : un seul élément ou une seule relation sélectionné, dans l'arbre
+ *              du modèle ou dans une vue ouverte. Modèle géré par coArchi 1
+ *              (dépôt avec un dossier model/ de fichiers .xml). Commande git
+ *              accessible (variable GIT de lib/git.js).
+ * Effets     : MODIFIE LE MODÈLE, après confirmation. Rien n'est écrit avant
+ *              le clic sur « Restaurer cet état… » puis la validation du
+ *              récapitulatif avant / après. Le dépôt n'est pas modifié : la
+ *              restauration apparaît comme une modification à valider par
+ *              « Commit » dans coArchi. Compte rendu dans la console.
+ * Utilisation: tableau des commits de l'élément, comme dans
+ *              consultation/historique-element.ajs. Double-clic : détail du
+ *              commit. Sélectionner un commit puis « Restaurer cet état… » :
+ *              l'élément reprend l'état qu'il avait juste après ce commit.
+ * Restauré   : nom, documentation, propriétés (clés, valeurs, ordre).
+ * Non restauré : type, spécialisation, attributs propres à certaines relations,
+ *              source et cible d'une relation, dossier, relations de l'élément,
+ *              présence dans les vues. Un commit qui supprime l'élément ne peut
+ *              pas servir de point de restauration.
+ */
+load(__DIR__ + "../lib/commun.js");
+load(__DIR__ + "../lib/tableau.js");
+load(__DIR__ + "../lib/git.js");
+
+var LONGUEUR_APERCU = 60;
+
+// ---------------------------------------------------------------------------
+// États
+
+/**
+ * État d'un concept : { nom, documentation, proprietes: [[clé, valeur]] }.
+ * Propriétés du modèle : groupées par clé, dans l'ordre des clés.
+ */
+function etatActuel(c) {
+    var proprietes = [], vues = {};
+    var cles = c.prop() || [];
+    for (var i = 0; i < cles.length; i++) {
+        var cle = String(cles[i]);
+        if (vues[cle]) continue;
+        vues[cle] = true;
+        var valeurs = c.prop(cle, true) || [];
+        for (var j = 0; j < valeurs.length; j++) proprietes.push([cle, texte(valeurs[j])]);
+    }
+    return {
+        nom: texte(lire(c, "name")),
+        documentation: normaliser(lire(c, "documentation")),
+        proprietes: proprietes
+    };
+}
+
+var ENTITES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+
+/** Texte XML décodé : entités nommées et numériques (&#xA; = saut de ligne). */
+function decoderXml(v) {
+    return String(v).replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-z]+);/g, function (tout, e) {
+        if (e.charAt(0) !== "#") return ENTITES.hasOwnProperty(e) ? ENTITES[e] : tout;
+        var code = e.charAt(1) === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return String.fromCharCode(code);
+    });
+}
+
+/** Attributs d'une balise ouvrante : { nom: valeur décodée }. */
+function attributs(balise) {
+    var r = {}, m, motif = /([\w:.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
+    while ((m = motif.exec(balise)) !== null) {
+        r[m[1]] = decoderXml(m[3] !== undefined ? m[3] : m[4]);
+    }
+    return r;
+}
+
+/**
+ * État du concept dans le fichier XML coArchi 1 d'un commit. Sérialisation
+ * EMF : documentation en attribut, propriétés en balises <properties key value/>.
+ * La forme du format .archimate (balises <documentation> et <property>) est
+ * acceptée aussi. Le fichier est produit par EMF : une lecture par motifs
+ * suffit, sans analyseur XML Java.
+ */
+function etatAuCommit(xml, id) {
+    xml = String(xml).replace(/<!--[\s\S]*?-->/g, "").replace(/<\?[\s\S]*?\?>/g, "");
+    var ouvrante = /<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/.exec(xml);
+    if (!ouvrante) throw new Error("Fichier du commit illisible : aucune balise trouvée.");
+    var racine = attributs(ouvrante[2]);
+    if (racine.id !== String(id)) {
+        throw new Error("Le fichier du commit ne correspond pas à l'élément (identifiant " + racine.id + ").");
+    }
+    var corps = xml.slice(ouvrante.index + ouvrante[0].length);
+    var etat = {
+        nom: texte(racine.name),
+        documentation: normaliser(racine.documentation),
+        proprietes: []
+    };
+    var doc = /<documentation\s*>([\s\S]*?)<\/documentation>/.exec(corps);
+    if (doc) etat.documentation = normaliser(decoderXml(doc[1]));
+    var m, motif = /<(?:properties|property)\b([^>]*?)\/?>/g;
+    while ((m = motif.exec(corps)) !== null) {
+        var a = attributs(m[1]);
+        etat.proprietes.push([texte(a.key), texte(a.value)]);
+    }
+    return etat;
+}
+
+// ---------------------------------------------------------------------------
+// Différences
+
+function apercu(v) {
+    var t = enLigne(v);
+    return t.length > LONGUEUR_APERCU ? t.slice(0, LONGUEUR_APERCU) + "…" : t;
+}
+
+/** Valeurs d'une clé, dans l'ordre, séparées par « | ». */
+function valeursDe(proprietes, cle) {
+    return proprietes.filter(function (p) { return p[0] === cle; })
+        .map(function (p) { return p[1]; }).join(SEPARATEUR_VALEURS);
+}
+
+/** Propriétés comparées clé par clé ; l'ordre seul ne compte pas comme différence. */
+function differencesProprietes(avant, apres) {
+    var cles = [], vues = {};
+    avant.concat(apres).forEach(function (p) {
+        if (!vues[p[0]]) {
+            vues[p[0]] = true;
+            cles.push(p[0]);
+        }
+    });
+    var lignes = [];
+    cles.forEach(function (cle) {
+        var a = valeursDe(avant, cle), b = valeursDe(apres, cle);
+        var dansAvant = avant.some(function (p) { return p[0] === cle; });
+        var dansApres = apres.some(function (p) { return p[0] === cle; });
+        if (dansAvant && !dansApres) lignes.push("Propriété « " + cle + " » supprimée (« " + apercu(a) + " »)");
+        else if (!dansAvant && dansApres) lignes.push("Propriété « " + cle + " » ajoutée : « " + apercu(b) + " »");
+        else if (a !== b) lignes.push("Propriété « " + cle + " » : « " + apercu(a) + " » → « " + apercu(b) + " »");
+    });
+    return lignes;
+}
+
+/** Changements à appliquer : { nom, documentation, proprietes, lignes }. */
+function differences(avant, apres) {
+    var d = { nom: avant.nom !== apres.nom, documentation: avant.documentation !== apres.documentation, lignes: [] };
+    if (d.nom) d.lignes.push("Nom : « " + apercu(avant.nom) + " » → « " + apercu(apres.nom) + " »");
+    if (d.documentation) {
+        d.lignes.push("Documentation : « " + apercu(avant.documentation) + " » → « " + apercu(apres.documentation) + " »");
+    }
+    var lignesProps = differencesProprietes(avant.proprietes, apres.proprietes);
+    d.proprietes = lignesProps.length > 0;
+    d.lignes = d.lignes.concat(lignesProps);
+    return d;
+}
+
+// ---------------------------------------------------------------------------
+// Application
+
+function appliquer(c, etat, d) {
+    if (d.nom) c.name = etat.nom;
+    if (d.documentation) c.documentation = etat.documentation;
+    if (d.proprietes) {
+        var cles = c.prop() || [];
+        for (var i = 0; i < cles.length; i++) c.removeProp(String(cles[i]));
+        etat.proprietes.forEach(function (p) { c.prop(p[0], p[1], true); });
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/** Déroulé, après la vérification de la sélection. Les erreurs sont rapportées par l'appelant. */
+function restaurer(h) {
+    if ($(h.concept).filter("concept").size() === 0) {
+        console.error("Restauration possible pour un élément ou une relation uniquement, pas pour : " +
+            libelleType(h.concept.type) + ".");
+        return;
+    }
+
+    var commit = fenetreHistorique(h, {
+        libelle: "Restaurer cet état…",
+        refus: function (c) {
+            return c.cheminApres ? null :
+                "Ce commit supprime l'élément : il n'y a pas d'état à restaurer. Choisir un commit antérieur.";
+        }
+    });
+    if (!commit) {
+        console.log("Fenêtre fermée sans restaurer : modèle inchangé.");
+        return;
+    }
+
+    var cible = etatAuCommit(fichierAuCommit(h.depot, commit, commit.cheminApres), h.concept.id);
+    var d = differences(etatActuel(h.concept), cible);
+    var libelleCommit = commit.court + " du " + commit.date + " (" + commit.auteur + ") : " + commit.message;
+    if (d.lignes.length === 0) {
+        console.log("L'élément est déjà dans l'état du commit " + libelleCommit + ". Modèle inchangé.");
+        window.alert("L'élément est déjà dans l'état de ce commit. Rien à restaurer.");
+        return;
+    }
+
+    if (!window.confirm("Restaurer l'état du commit " + libelleCommit + "\n\n" +
+            d.lignes.length + " modification(s) :\n\n" + d.lignes.join("\n") + "\n\nAppliquer ?")) {
+        console.log("Récapitulatif refusé : modèle inchangé.");
+        return;
+    }
+
+    titre("Restauration — commit " + libelleCommit);
+    appliquer(h.concept, cible, d);
+    d.lignes.forEach(function (l) { console.log("Appliqué : " + l); });
+    console.log(d.lignes.length + " modification(s) appliquée(s). À valider par « Commit » dans coArchi.");
+}
+
+exigerModele();
+console.clear();
+titre("Restaurer l'élément");
+
+var historiqueElement = historiqueDeLaSelection();
+try {
+    restaurer(historiqueElement);
+} catch (e) {
+    signaler(e);
+}

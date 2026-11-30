@@ -1,0 +1,29 @@
+/*
+ * Objectif   : afficher l'historique Git (coArchi 1) de l'élément sélectionné
+ *              dans un tableau : date, auteur, action, message, commit.
+ * Prérequis  : un seul objet sélectionné : élément, relation ou vue, dans
+ *              l'arbre du modèle ou dans une vue ouverte. Modèle géré par
+ *              coArchi 1 (dépôt avec un dossier model/ de fichiers .xml).
+ *              Commande git accessible (variable GIT de lib/git.js).
+ * Effets     : aucun sur le modèle ni sur le dépôt. Lecture seule : git log
+ *              et git show uniquement.
+ * Tableau    : une ligne par commit qui touche le fichier de l'élément, sur la
+ *              branche courante. Clic sur un en-tête : tri. Champ « Filtrer » :
+ *              recherche sur toutes les colonnes. Double-clic ou Entrée sur une
+ *              ligne : détail du commit, limité au fichier de l'élément.
+ * Limites    : seuls les commits du dépôt local sont visibles. Une
+ *              modification non validée (« Commit » coArchi) ou non récupérée
+ *              du serveur (« Refresh ») n'apparaît pas. Les objets sans fichier
+ *              propre (note, groupe, connexion de vue) sont enregistrés dans le
+ *              fichier de leur vue : ils n'ont pas d'historique ici.
+ * Voir aussi : edition/restaurer-element.ajs pour revenir à l'état d'un commit.
+ */
+load(__DIR__ + "../lib/commun.js");
+load(__DIR__ + "../lib/tableau.js");
+load(__DIR__ + "../lib/git.js");
+
+exigerModele();
+console.clear();
+titre("Historique de l'élément");
+
+fenetreHistorique(historiqueDeLaSelection());
