@@ -45,11 +45,12 @@ bibliothèques chargées par les scripts, pas des scripts à lancer.
 
 ## Propriétés lues par les scripts
 
-Propriétés à poser sur les éléments du modèle (onglet *Propriétés* d'Archi).
+Propriétés à poser sur les objets du modèle (onglet *Propriétés* d'Archi).
 Le nom est sensible à la casse ; il se change dans la constante en tête du script.
 
 | Propriété | Script | Valeurs | Effet |
 |---|---|---|---|
+| `export` | `export/export-partiel.ajs` | `oui` ou `non`, casse et espaces ignorés | `oui` : l'objet est exporté. `non` : il est exclu. Pose possible sur un élément, une relation, une vue ou un dossier. Vue : exportée avec les concepts qu'elle affiche. Relation : exportée avec sa source et sa cible. Élément : exporté seul. Dossier : décision transmise à tout son contenu, sauf marquage propre contraire. Autre valeur ou propriété absente : décision du dossier parent, puis de ses ancêtres ; sans décision, l'objet n'est pas exporté. Un concept exclu reste exporté s'il figure dans une vue exportée ou est l'extrémité d'une relation exportée ; c'est signalé dans la console. |
 | `niveau_degrade` | `mise-en-forme/degrade-superposition.ajs` | entier ≥ 0, ou `exclu` | Position de l'élément dans l'imbrication, 0 = le plus à l'extérieur. Remplace la position calculée : les éléments d'une même couche à la même position ont la même couleur, dans toutes les vues traitées ensemble. Les éléments imbriqués sans propriété prolongent la position de leur conteneur. `exclu` : l'élément n'est pas teinté. Valeur invalide : position calculée, signalée dans la console. |
 
 ## Conventions
