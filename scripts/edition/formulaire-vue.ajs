@@ -58,36 +58,7 @@ var ATTRIBUTS = {
 };
 
 // ---------------------------------------------------------------------------
-// Erreurs
-
-/**
- * Une erreur levée dans un écouteur SWT est captée par Archi et inscrite dans
- * son journal d'erreurs, sans rien afficher : on la rapporte ici.
- */
-function signaler(erreur) {
-    var message = String(erreur) + (erreur && erreur.stack ? "\n" + erreur.stack : "");
-    console.error("Erreur dans la fenêtre : " + message);
-    window.alert("Erreur dans la fenêtre :\n\n" + String(erreur) + "\n\nDétail dans la console jArchi.");
-}
-
-/** widget.addListener(type, fn), erreurs rapportées par signaler(). */
-function ecouter(widget, type, fn) {
-    widget.addListener(type, function (e) {
-        try {
-            fn(e);
-        } catch (erreur) {
-            signaler(erreur);
-        }
-    });
-}
-
-// ---------------------------------------------------------------------------
 // Valeurs
-
-/** Fins de ligne unifiées, pour comparer deux textes saisis. */
-function normaliser(v) {
-    return texte(v).replace(/\r\n?/g, "\n");
-}
 
 function libelleAttribut(def, valeur) {
     if (!def.choix) return texte(valeur);
