@@ -34,15 +34,16 @@
  *              - Intérieur clair : rang = niveau. Le niveau 0 garde la couleur
  *                de la couche, les niveaux suivants s'éclaircissent. Deux
  *                objets d'une même couche au même niveau ont la même couleur.
- *              - Extérieur clair : rang = profondeur la plus grande de la vue
- *                − profondeur. Les objets les plus profonds gardent la couleur
+ *              - Extérieur clair : rang = profondeur la plus grande des vues
+ *                sélectionnées − profondeur. Les objets les plus profonds gardent la couleur
  *                de leur couche ; chaque niveau au-dessus, compté depuis
  *                l'extérieur, reçoit la même part de blanc, quelle que soit la
- *                couche et objets isolés compris. Dans une vue, deux objets
- *                d'une même couche à la même profondeur ont la même couleur.
- *                Limite : la profondeur la plus grande dépend de la vue ; une
- *                même valeur de PROP_NIVEAU peut donc donner deux couleurs
- *                dans deux vues d'imbrication différente.
+ *                couche et objets isolés compris. Deux objets d'une même
+ *                couche à la même profondeur ont la même couleur, dans toutes
+ *                les vues traitées ensemble. Une vue peu imbriquée traitée avec
+ *                une vue plus profonde ressort donc plus claire. Limite : la
+ *                profondeur la plus grande dépend de la sélection ; traiter
+ *                les vues en une seule fois pour garder des couleurs communes.
  *              Couleur de base : la couleur par défaut de la couche (COULEURS,
  *              lib). Une couleur personnalisée sur un objet de rang 1 et plus
  *              est donc remplacée.
@@ -116,7 +117,7 @@ var EXTERIEUR_CLAIR = window.confirm(
     "Annuler : intérieur clair. Le conteneur garde la couleur de la couche, " +
     "les objets imbriqués s'éclaircissent."
 );
-console.log("Sens : " + (EXTERIEUR_CLAIR ? "extérieur clair (rang = profondeur max de la vue − profondeur)" : "intérieur clair (rang = niveau)"));
+console.log("Sens : " + (EXTERIEUR_CLAIR ? "extérieur clair (rang = profondeur max des vues sélectionnées − profondeur)" : "intérieur clair (rang = niveau)"));
 
 // 2. Inventaire des objets en couche, avec leur niveau.
 var noeuds = [], invalides = [];
@@ -140,7 +141,6 @@ function parcourir(vue, parent, chaine, ancetre, prof) {
             noeud = {
                 o: o,
                 couche: k,
-                vue: vue.id,
                 reference: ref,
                 niveau: ref !== null ? ref : (lie ? lie.niveau + 1 : 0),
                 profondeur: ref !== null ? ref
@@ -162,17 +162,16 @@ if (invalides.length > 0) {
     invalides.forEach(function (t) { console.error("  " + t); });
 }
 
-// Profondeur la plus grande de chaque vue.
-var profondeurMax = {};
-noeuds.forEach(function (n) {
-    profondeurMax[n.vue] = Math.max(profondeurMax[n.vue] || 0, n.profondeur);
-});
+// Profondeur la plus grande, commune à toutes les vues sélectionnées.
+var profondeurMax = 0;
+noeuds.forEach(function (n) { profondeurMax = Math.max(profondeurMax, n.profondeur); });
+if (EXTERIEUR_CLAIR) console.log("Profondeur max commune : " + profondeurMax);
 
 // 3. Plan : couleur cible de chaque objet, sans rien modifier. Rang 0 :
 // seule une teinte du script est remplacée par la couleur de la couche.
 var plan = [], parRang = {};
 noeuds.forEach(function (n) {
-    var rang = EXTERIEUR_CLAIR ? profondeurMax[n.vue] - n.profondeur : n.niveau;
+    var rang = EXTERIEUR_CLAIR ? profondeurMax - n.profondeur : n.niveau;
     parRang[rang] = (parRang[rang] || 0) + 1;
     var actuelle = normaliser(lire(n.o, "fillColor"));
     var cible;
