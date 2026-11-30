@@ -43,8 +43,14 @@ function apercu(v) {
     return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
 }
 
+/** Nom et type ; pour une relation, souvent sans nom, aussi ses extrémités. */
 function decrire(o) {
-    return (lire(o, "name") || "(sans nom)") + " [" + o.type + "]";
+    var d = (lire(o, "name") || "(sans nom)") + " [" + o.type + "]";
+    var origine = lire(o, "source"), destination = lire(o, "target");
+    if (origine && destination) {
+        d += " " + (lire(origine, "name") || "(sans nom)") + " → " + (lire(destination, "name") || "(sans nom)");
+    }
+    return d;
 }
 
 function porteDesProprietes(o) {
