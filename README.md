@@ -23,6 +23,26 @@ automatiser la modélisation ArchiMate dans [Archi](https://www.archimatetool.co
 | `scripts/export/` | sorties CSV, Markdown, rapports |
 | `scripts/mise-en-forme/` | apparence des vues : couleurs, styles |
 
+## Scripts
+
+Le détail (prérequis, règles, limites) est dans l'en-tête de chaque script.
+« Lecture seule » : le modèle n'est pas modifié.
+
+| Script | Sélection | Effet |
+|---|---|---|
+| `qualite/elements-orphelins.ajs` | un modèle | Lecture seule. Liste dans la console les éléments sans aucune relation. |
+| `consultation/historique-element.ajs` | un seul élément, relation ou vue ; modèle géré par coArchi 1 | Lecture seule. Affiche l'historique Git de l'objet dans un tableau (date, auteur, action, message, commit), avec tri, filtre et détail du commit au double-clic. Demande la commande `git` (variable `GIT` de `lib/git.js`). |
+| `edition/formulaire-vue.ajs` | une ou plusieurs vues, ou un objet dans une vue ouverte | **Modifie le modèle**, après confirmation. Tableau éditable des éléments et relations des vues : nom, spécialisation, documentation, propriétés, attributs de certaines relations (type d'accès, force, sens). Les modifications valent pour toutes les vues où figurent les concepts. |
+| `edition/restaurer-element.ajs` | un seul élément ou une seule relation ; modèle géré par coArchi 1 | **Modifie le modèle**, après confirmation. Rend à l'élément le nom, la documentation et les propriétés qu'il avait à un commit choisi dans son historique. Le dépôt n'est pas modifié : la restauration est à valider par « Commit » dans coArchi. |
+| `export/drawio.ajs` | une ou plusieurs vues, ou un objet dans une vue ouverte | Lecture seule. Écrit un fichier `.drawio`, une page par vue : positions, imbrication, couleurs, libellés, propriétés, points de cassure et images conservés, pictogrammes de la palette draw.io « ArchiMate 3.2 ». |
+| `export/export-partiel.ajs` | un modèle enregistré, objets marqués par la propriété `export` | Enregistre le modèle source après confirmation, sans le modifier. Écrit un fichier `.archimate` autonome qui ne contient que les objets marqués `export` = `oui` (exclusion : `non`), à importer dans un autre modèle par l'import natif d'Archi. Identifiants conservés : un nouvel import met à jour au lieu de dupliquer. |
+| `export/vue-tableau-csv.ajs` | une ou plusieurs vues, ou un objet dans une vue ouverte | Lecture seule. Affiche éléments et relations des vues dans deux onglets (tri, filtre), puis exporte l'onglet actif en CSV (UTF-8 avec BOM, séparateur « ; », lisible par Excel FR). |
+| `mise-en-forme/copier-libelles.ajs` | l'objet source et un ou plusieurs objets cibles, dans une vue | **Modifie les vues**, après confirmation. Ajoute le label de la source (onglet *Label*) à la fin du label de chaque cible, après un retour à la ligne ; une cible sans label le reçoit tel quel. Si plusieurs objets sélectionnés ont un label, le script demande lequel est la source. Une cible qui contient déjà ce label n'est pas modifiée. |
+| `mise-en-forme/degrade-superposition.ajs` | une ou plusieurs vues, ou un objet dans une vue ouverte | **Modifie les vues**, après confirmation. Éclaircit la couleur des objets imbriqués d'une même couche selon leur rang d'imbrication, sens choisi au lancement (intérieur clair ou extérieur clair). Rang forçable par la propriété `niveau_degrade` (voir ci-dessous). |
+
+Les fichiers de `lib/` (`commun.js`, `tableau.js`, `git.js`) sont des
+bibliothèques chargées par les scripts, pas des scripts à lancer.
+
 ## Propriétés lues par les scripts
 
 Propriétés à poser sur les éléments du modèle (onglet *Propriétés* d'Archi).
