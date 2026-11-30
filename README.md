@@ -23,6 +23,12 @@ automatiser la modélisation ArchiMate dans [Archi](https://www.archimatetool.co
 | `scripts/export/` | sorties CSV, Markdown, rapports |
 | `scripts/mise-en-forme/` | apparence des vues : couleurs, styles |
 
+## Scripts
+
+| Script | Sélection | Effet |
+|---|---|---|
+| `mise-en-forme/copier-libelles.ajs` | l'objet source et un ou plusieurs objets cibles, dans une vue | **Modifie les vues**, après confirmation. Ajoute le label de la source (onglet *Label*) à la fin du label de chaque cible, après un retour à la ligne ; une cible sans label le reçoit tel quel. Si plusieurs objets sélectionnés ont un label, le script demande lequel est la source. Une cible qui contient déjà ce label n'est pas modifiée. |
+
 ## Propriétés lues par les scripts
 
 Propriétés à poser sur les éléments du modèle (onglet *Propriétés* d'Archi).
