@@ -87,3 +87,41 @@ function couche(type) {
     }
     return "autre";
 }
+
+/**
+ * Propriétés d'un objet : [[clé, valeur]], clés dans l'ordre d'Archi, valeurs
+ * d'une clé répétée regroupées sous sa première occurrence.
+ */
+function proprietesDe(o) {
+    var proprietes = [], vues = {};
+    var cles = o.prop() || [];
+    for (var i = 0; i < cles.length; i++) {
+        var cle = String(cles[i]);
+        if (vues[cle]) continue;
+        vues[cle] = true;
+        var valeurs = o.prop(cle, true) || [];
+        for (var j = 0; j < valeurs.length; j++) {
+            proprietes.push([cle, valeurs[j] === null || valeurs[j] === undefined ? "" : String(valeurs[j])]);
+        }
+    }
+    return proprietes;
+}
+
+/** Remplace toutes les propriétés d'un objet par la liste [[clé, valeur]], dans l'ordre. */
+function remplacerProprietes(o, proprietes) {
+    var cles = o.prop() || [];
+    for (var i = 0; i < cles.length; i++) o.removeProp(String(cles[i]));
+    proprietes.forEach(function (p) { o.prop(p[0], p[1], true); });
+}
+
+/**
+ * Objet désigné par l'utilisateur parmi des candidats, proposés un par un :
+ * null si aucun n'est accepté. Sert quand l'ordre de sélection compte, car
+ * jArchi ne le restitue pas de façon fiable.
+ */
+function designer(candidats, question, decrire) {
+    for (var i = 0; i < candidats.length; i++) {
+        if (window.confirm(question + "\n\n" + decrire(candidats[i]))) return candidats[i];
+    }
+    return null;
+}

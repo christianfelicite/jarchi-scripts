@@ -35,19 +35,10 @@ var LONGUEUR_APERCU = 60;
  * Propriétés du modèle : groupées par clé, dans l'ordre des clés.
  */
 function etatActuel(c) {
-    var proprietes = [], vues = {};
-    var cles = c.prop() || [];
-    for (var i = 0; i < cles.length; i++) {
-        var cle = String(cles[i]);
-        if (vues[cle]) continue;
-        vues[cle] = true;
-        var valeurs = c.prop(cle, true) || [];
-        for (var j = 0; j < valeurs.length; j++) proprietes.push([cle, texte(valeurs[j])]);
-    }
     return {
         nom: texte(lire(c, "name")),
         documentation: normaliser(lire(c, "documentation")),
-        proprietes: proprietes
+        proprietes: proprietesDe(c)
     };
 }
 
@@ -156,11 +147,7 @@ function differences(avant, apres) {
 function appliquer(c, etat, d) {
     if (d.nom) c.name = etat.nom;
     if (d.documentation) c.documentation = etat.documentation;
-    if (d.proprietes) {
-        var cles = c.prop() || [];
-        for (var i = 0; i < cles.length; i++) c.removeProp(String(cles[i]));
-        etat.proprietes.forEach(function (p) { c.prop(p[0], p[1], true); });
-    }
+    if (d.proprietes) remplacerProprietes(c, etat.proprietes);
 }
 
 // ---------------------------------------------------------------------------
