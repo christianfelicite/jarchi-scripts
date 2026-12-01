@@ -1,0 +1,189 @@
+/*
+ * Objectif   : inverser le sens d'une ou plusieurs relations : la source
+ *              devient la cible et la cible devient la source.
+ * Prérequis  : sélectionner une ou plusieurs relations, dans l'arbre du
+ *              modèle ou dans une vue ouverte (connexion). Les autres objets
+ *              sélectionnés sont ignorés.
+ * Effets     : MODIFIE LE MODÈLE ET LES VUES, après confirmation. La relation
+ *              est modifiée sur place : identifiant, nom, documentation,
+ *              propriétés et attributs conservés. Dans chaque vue, la
+ *              connexion garde son tracé : points de cassure et position du
+ *              libellé (côté source / côté cible) sont retournés.
+ *              Annulable en une fois par Édition > Annuler (Ctrl+Z).
+ * Règles     : une relation dont le sens inverse est interdit par ArchiMate
+ *              (ex. accès d'un objet passif vers un comportement) n'est pas
+ *              modifiée ; c'est signalé dans la console. Une relation d'un
+ *              élément vers lui-même est ignorée.
+ * Limite     : jArchi rattache la connexion à la première occurrence de
+ *              l'élément dans la vue. Si la source ou la cible figure
+ *              plusieurs fois dans une vue où la relation est dessinée, le
+ *              script le signale avant d'agir, puis vérifie chaque connexion
+ *              et liste celles rattachées à une autre occurrence.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+// Codes Archi de textPosition d'une connexion : 0 côté source, 1 milieu, 2 côté cible.
+var POSITION_INVERSEE = { 0: 2, 2: 0 };
+
+function nom(o) {
+    return lire(o, "name") || "(sans nom)";
+}
+
+function decrireRelation(r) {
+    return nom(r.source) + " → " + nom(r.target) + " [" + r.type.replace(/-relationship$/, "") + "]" +
+        (lire(r, "name") ? " « " + r.name + " »" : "");
+}
+
+function decrireVue(v) {
+    return "vue « " + nom(v) + " »";
+}
+
+/** Relations de la sélection, connexion remplacée par sa relation, sans doublon. */
+function relationsSelectionnees() {
+    var relations = [], vus = {};
+    $(selection).each(function (o) {
+        var r = lire(o, "concept") || o;
+        if (!/-relationship$/.test(r.type) || vus[r.id]) return;
+        vus[r.id] = true;
+        relations.push(r);
+    });
+    return relations;
+}
+
+/** Faux si ArchiMate interdit la relation inversée ; vrai si permise ou non vérifiable ici. */
+function inversionPermise(r) {
+    try {
+        if (typeof $.model.isAllowedRelationship !== "function") return true;
+        return $.model.isAllowedRelationship(r.type, r.target.type, r.source.type) !== false;
+    } catch (e) {
+        return true; // jArchi tranchera au moment de l'écriture
+    }
+}
+
+/** Nombre d'occurrences d'un concept dans une vue. */
+function occurrences(concept, vue) {
+    return $(concept).objectRefs().filter(function (d) { return d.view.id === vue.id; }).size();
+}
+
+/** Connexions de la relation, avec leurs extrémités et leur tracé avant inversion. */
+function connexions(r) {
+    var liste = [];
+    $(r).objectRefs().each(function (c) {
+        liste.push({
+            connexion: c,
+            vue: c.view,
+            source: c.source,
+            cible: c.target,
+            cassures: (lire(c, "relativeBendpoints") || []).map(function (b) {
+                return { startX: b.startX, startY: b.startY, endX: b.endX, endY: b.endY };
+            }),
+            position: lire(c, "textPosition"),
+            ambigue: occurrences(r.source, c.view) > 1 || occurrences(r.target, c.view) > 1
+        });
+    });
+    return liste;
+}
+
+/**
+ * Échange source et cible. jArchi ne change qu'une extrémité à la fois et
+ * valide chaque étape : l'état intermédiaire (X → X) peut être refusé alors
+ * que le résultat est permis. On essaie donc les deux ordres ; une étape
+ * refusée est défaite. Retourne null si l'inversion est faite, sinon la raison.
+ */
+function echanger(r) {
+    var a = r.source, b = r.target, erreur;
+    var ordres = [
+        [function () { r.source = b; }, function () { r.target = a; }, function () { r.source = a; }],
+        [function () { r.target = a; }, function () { r.source = b; }, function () { r.target = b; }]
+    ];
+    for (var i = 0; i < ordres.length; i++) {
+        try {
+            ordres[i][0]();
+        } catch (e) {
+            erreur = e;
+            continue;
+        }
+        try {
+            ordres[i][1]();
+            return null;
+        } catch (e) {
+            erreur = e;
+            ordres[i][2]();
+        }
+    }
+    return String(erreur && erreur.message ? erreur.message : erreur);
+}
+
+/** Retourne le tracé d'une connexion inversée. Vrai si elle relie les bonnes occurrences. */
+function retournerTrace(x) {
+    var c = x.connexion;
+    if (c.source.id !== x.cible.id || c.target.id !== x.source.id) return false;
+    if (x.cassures.length > 0) {
+        c.deleteAllBendpoints();
+        x.cassures.slice().reverse().forEach(function (b, i) {
+            c.addRelativeBendpoint({ startX: b.endX, startY: b.endY, endX: b.startX, endY: b.startY }, i);
+        });
+    }
+    if (POSITION_INVERSEE[x.position] !== undefined) c.textPosition = POSITION_INVERSEE[x.position];
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+
+console.clear();
+var AIDE = "Sélectionner une ou plusieurs relations, dans l'arbre du modèle ou dans une vue " +
+    "ouverte (Ctrl+clic), puis relancer.";
+if ($(selection).size() === 0) arreter("Sélection vide.\n\n" + AIDE);
+
+var relations = relationsSelectionnees();
+if (relations.length === 0) arreter("Aucune relation dans la sélection.\n\n" + AIDE);
+
+var plans = [], ignorees = [];
+relations.forEach(function (r) {
+    if (r.source.id === r.target.id) ignorees.push(decrireRelation(r) + " : relation d'un élément vers lui-même");
+    else if (!inversionPermise(r)) ignorees.push(decrireRelation(r) + " : sens inverse interdit par ArchiMate");
+    else plans.push({ relation: r, libelle: decrireRelation(r), connexions: connexions(r) });
+});
+
+titre("Inversion de relations");
+ignorees.forEach(function (l) { console.log("Ignorée, " + l); });
+if (plans.length === 0) arreter("Aucune relation à inverser : modèle inchangé.\n\n" + ignorees.join("\n"));
+
+var ambigues = [];
+plans.forEach(function (p) {
+    p.connexions.forEach(function (x) {
+        if (x.ambigue) ambigues.push(p.libelle + " — " + decrireVue(x.vue));
+    });
+});
+
+if (!window.confirm("Inverser " + plans.length + " relation(s) :\n\n" +
+        plans.map(function (p) { return "- " + p.libelle; }).join("\n") +
+        (ignorees.length ? "\n\n" + ignorees.length + " relation(s) ignorée(s), détail dans la console." : "") +
+        (ambigues.length ? "\n\nAttention : source ou cible présente plusieurs fois dans ces vues ; " +
+            "la connexion peut être rattachée à une autre occurrence :\n" + ambigues.join("\n") : "") +
+        "\n\nAppliquer ? (annulable par Ctrl+Z)")) {
+    console.log("Inversion annulée : modèle inchangé.");
+    exit();
+}
+
+var inversees = 0, aVerifier = [];
+plans.forEach(function (p) {
+    var raison = echanger(p.relation);
+    if (raison) {
+        console.log("Non inversée, " + p.libelle + " : " + raison);
+        return;
+    }
+    inversees++;
+    console.log("Inversée : " + p.libelle + "  devient  " + decrireRelation(p.relation));
+    p.connexions.forEach(function (x) {
+        if (retournerTrace(x)) return;
+        aVerifier.push(decrireRelation(p.relation) + " — " + decrireVue(x.vue));
+        console.log("  À vérifier, connexion rattachée à une autre occurrence : " + decrireVue(x.vue));
+    });
+});
+
+console.log(inversees + " relation(s) inversée(s) sur " + relations.length + " sélectionnée(s).");
+if (aVerifier.length) {
+    window.alert(inversees + " relation(s) inversée(s).\n\nConnexions rattachées à une autre occurrence " +
+        "de l'élément, à vérifier (ou annuler par Ctrl+Z) :\n" + aVerifier.join("\n"));
+}

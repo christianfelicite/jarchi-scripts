@@ -28,16 +28,6 @@ load(__DIR__ + "../lib/commun.js");
 var LONGUEUR_APERCU = 60;   // caractères de valeur affichés dans les messages
 var CONFLITS_AFFICHES = 15; // conflits listés dans la question « écraser ? »
 
-/**
- * Arrêt avec message dans la console ET dans une fenêtre : la console jArchi
- * n'est pas toujours ouverte, un arrêt silencieux passerait pour un échec.
- */
-function arreter(message) {
-    console.log(message);
-    window.alert(message);
-    exit();
-}
-
 function apercu(v) {
     var une = String(v).replace(/\r?\n/g, " ⏎ ");
     return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
