@@ -1,0 +1,225 @@
+/*
+ * Objectif   : copier les propriétés (onglet « Propriétés ») d'un objet source
+ *              vers un ou plusieurs objets cibles.
+ * Prérequis  : sélectionner l'objet source et les cibles, dans l'arbre du
+ *              modèle ou dans une vue ouverte. Objets acceptés : éléments,
+ *              relations, vues, et tout objet d'Archi qui porte des
+ *              propriétés. Un objet de vue désigne son concept : les
+ *              propriétés copiées sont celles du concept.
+ * Effets     : MODIFIE LE MODÈLE, après confirmation. Les propriétés de la
+ *              source ne changent pas. Compte rendu dans la console.
+ * Source     : si un seul objet sélectionné a des propriétés, c'est la
+ *              source. Sinon le script demande, objet par objet, lequel est la
+ *              source. L'ordre de sélection n'est pas utilisé, car il n'est
+ *              pas fiable.
+ * Clés       : le script propose la liste des clés de la source ; effacer
+ *              celles à ne pas copier.
+ * Règles     : clé absente de la cible : ajoutée, à la fin. Même valeur sur
+ *              la cible : rien ne change. Valeur différente (conflit) : le
+ *              script demande une fois, pour toutes les cibles, s'il faut
+ *              écraser ou conserver la valeur de la cible. Une valeur écrasée
+ *              garde la place de la clé dans la cible. Une clé répétée est
+ *              traitée comme un tout : la cible reçoit toutes ses valeurs.
+ *              Les propriétés de la cible absentes de la source restent.
+ * Doublon    : relancer le script ne duplique rien.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var LONGUEUR_APERCU = 60;   // caractères de valeur affichés dans les messages
+var CONFLITS_AFFICHES = 15; // conflits listés dans la question « écraser ? »
+
+/**
+ * Arrêt avec message dans la console ET dans une fenêtre : la console jArchi
+ * n'est pas toujours ouverte, un arrêt silencieux passerait pour un échec.
+ */
+function arreter(message) {
+    console.log(message);
+    window.alert(message);
+    exit();
+}
+
+function apercu(v) {
+    var une = String(v).replace(/\r?\n/g, " ⏎ ");
+    return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
+}
+
+/** Nom et type ; pour une relation, souvent sans nom, aussi ses extrémités. */
+function decrire(o) {
+    var d = (lire(o, "name") || "(sans nom)") + " [" + o.type + "]";
+    var origine = lire(o, "source"), destination = lire(o, "target");
+    if (origine && destination) {
+        d += " " + (lire(origine, "name") || "(sans nom)") + " → " + (lire(destination, "name") || "(sans nom)");
+    }
+    return d;
+}
+
+function porteDesProprietes(o) {
+    try {
+        o.prop();
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/** Objets de la sélection, objet de vue remplacé par son concept, sans doublon. */
+function objetsSelectionnes() {
+    var objets = [], vus = {}, ignores = [];
+    $(selection).each(function (o) {
+        var cible = lire(o, "concept") || o;
+        if (vus[cible.id]) return;
+        vus[cible.id] = true;
+        if (porteDesProprietes(cible)) objets.push(cible);
+        else ignores.push(cible);
+    });
+    ignores.forEach(function (o) { console.log("Ignoré, sans propriétés possibles : " + decrire(o)); });
+    return objets;
+}
+
+function choisirSource(objets) {
+    var candidats = objets.filter(function (o) { return proprietesDe(o).length > 0; });
+    if (candidats.length === 0) {
+        arreter("Aucun objet sélectionné n'a de propriété à copier (onglet « Propriétés » d'Archi).\n\n" +
+            objets.map(function (o) { return "- " + decrire(o) + " : 0 propriété"; }).join("\n") +
+            "\n\nNom, documentation, type d'accès, force ou sens d'une relation sont des attributs, " +
+            "pas des propriétés : ce script ne les copie pas.");
+    }
+    if (candidats.length === 1) return candidats[0];
+    var source = designer(candidats, "Plusieurs objets sélectionnés ont des propriétés.", function (o) {
+        return "Source = " + decrire(o) + " ?\n" + proprietesDe(o).length + " propriété(s)";
+    });
+    if (source) return source;
+    console.log("Aucune source choisie : copie annulée.");
+    exit();
+}
+
+/** Clés retenues par l'utilisateur, parmi celles de la source, dans l'ordre de la source. */
+function choisirCles(proprietes) {
+    var cles = [];
+    proprietes.forEach(function (p) { if (cles.indexOf(p[0]) === -1) cles.push(p[0]); });
+    var saisie = window.prompt("Clés à copier, séparées par des virgules.\n" +
+        "Effacer celles à ne pas copier.", cles.join(", "));
+    if (saisie === null || saisie === undefined) {
+        console.log("Copie annulée.");
+        exit();
+    }
+    var demandees = String(saisie).split(",").map(function (c) { return c.trim(); })
+        .filter(function (c) { return c !== ""; });
+    demandees.forEach(function (c) {
+        if (cles.indexOf(c) === -1) console.log("Clé inconnue de la source, ignorée : « " + c + " »");
+    });
+    var retenues = cles.filter(function (c) { return demandees.indexOf(c) !== -1; });
+    if (retenues.length === 0) {
+        arreter("Aucune clé retenue parmi celles de la source : copie annulée.");
+    }
+    return retenues;
+}
+
+function valeurs(proprietes, cle) {
+    return proprietes.filter(function (p) { return p[0] === cle; }).map(function (p) { return p[1]; });
+}
+
+/**
+ * Plan pour une cible : { ajouts: [clé], conflits: [clé], identiques: [clé] }.
+ * Une clé est en conflit si la cible l'a avec d'autres valeurs.
+ */
+function planifier(cible, source, cles) {
+    var plan = { ajouts: [], conflits: [], identiques: [] };
+    var actuelles = proprietesDe(cible);
+    cles.forEach(function (cle) {
+        var v = valeurs(actuelles, cle);
+        if (v.length === 0) plan.ajouts.push(cle);
+        else if (v.join("\u0000") === valeurs(source, cle).join("\u0000")) plan.identiques.push(cle);
+        else plan.conflits.push(cle);
+    });
+    return plan;
+}
+
+/** Propriétés de la cible après copie : ordre de la cible conservé, ajouts à la fin. */
+function fusionner(actuelles, source, cles, ecraser) {
+    var resultat = [], traitees = {};
+    actuelles.forEach(function (p) {
+        var cle = p[0];
+        if (!ecraser || cles.indexOf(cle) === -1) {
+            resultat.push(p);
+            return;
+        }
+        if (traitees[cle]) return;
+        traitees[cle] = true;
+        valeurs(source, cle).forEach(function (v) { resultat.push([cle, v]); });
+    });
+    cles.forEach(function (cle) {
+        if (valeurs(actuelles, cle).length > 0) return;
+        valeurs(source, cle).forEach(function (v) { resultat.push([cle, v]); });
+    });
+    return resultat;
+}
+
+// ---------------------------------------------------------------------------
+
+var AIDE_SELECTION = "Sélectionner l'objet source et au moins un objet cible, " +
+    "dans l'arbre du modèle ou dans une vue ouverte (Ctrl+clic), puis relancer.";
+if ($(selection).size() === 0) arreter("Sélection vide.\n\n" + AIDE_SELECTION);
+var objets = objetsSelectionnes();
+if (objets.length < 2) {
+    arreter(objets.length + " objet distinct sélectionné (un objet de vue et son concept comptent pour un).\n\n" +
+        AIDE_SELECTION);
+}
+
+var source = choisirSource(objets);
+var proprietesSource = proprietesDe(source);
+var cibles = objets.filter(function (o) { return o.id !== source.id; });
+var cles = choisirCles(proprietesSource);
+
+var plans = cibles.map(function (o) { return { cible: o, plan: planifier(o, proprietesSource, cles) }; });
+var nbAjouts = 0, nbConflits = 0, lignesConflits = [];
+plans.forEach(function (x) {
+    nbAjouts += x.plan.ajouts.length;
+    nbConflits += x.plan.conflits.length;
+    x.plan.conflits.forEach(function (cle) {
+        lignesConflits.push(decrire(x.cible) + " — « " + cle + " » : « " +
+            apercu(valeurs(proprietesDe(x.cible), cle).join(" | ")) + " » → « " +
+            apercu(valeurs(proprietesSource, cle).join(" | ")) + " »");
+    });
+});
+
+var ecraser = false;
+if (nbConflits > 0) {
+    var liste = lignesConflits.slice(0, CONFLITS_AFFICHES).join("\n") +
+        (lignesConflits.length > CONFLITS_AFFICHES ? "\n… et " + (lignesConflits.length - CONFLITS_AFFICHES) + " autre(s)" : "");
+    ecraser = window.confirm(nbConflits + " propriété(s) existent déjà sur les cibles avec une autre valeur :\n\n" +
+        liste + "\n\nOK : écraser par la valeur de la source.\nAnnuler : conserver la valeur de la cible.");
+}
+
+var nbEcritures = nbAjouts + (ecraser ? nbConflits : 0);
+if (nbEcritures === 0) {
+    arreter("Les cibles ont déjà ces propriétés" + (nbConflits > 0 ? " (conflits conservés)" : "") +
+        " : modèle inchangé.");
+}
+
+if (!window.confirm("Copier depuis " + decrire(source) + " vers " + cibles.length + " objet(s) :\n\n" +
+        nbAjouts + " propriété(s) ajoutée(s)\n" +
+        (ecraser ? nbConflits + " propriété(s) écrasée(s)" : nbConflits + " conflit(s) conservé(s)") +
+        "\n\nAppliquer ?")) {
+    console.log("Copie annulée : modèle inchangé.");
+    exit();
+}
+
+titre("Copie des propriétés");
+console.log("Source : " + decrire(source));
+console.log("Clés   : " + cles.join(", "));
+var modifiees = 0;
+plans.forEach(function (x) {
+    var p = x.plan, o = x.cible;
+    var changements = p.ajouts.length + (ecraser ? p.conflits.length : 0);
+    if (changements > 0) {
+        remplacerProprietes(o, fusionner(proprietesDe(o), proprietesSource, cles, ecraser));
+        modifiees++;
+    }
+    var detail = [];
+    if (p.ajouts.length) detail.push("ajoutées : " + p.ajouts.join(", "));
+    if (p.conflits.length) detail.push((ecraser ? "écrasées : " : "conservées : ") + p.conflits.join(", "));
+    if (p.identiques.length) detail.push("déjà identiques : " + p.identiques.join(", "));
+    console.log("  " + decrire(o) + " — " + detail.join(" ; "));
+});
+console.log(modifiees + " objet(s) modifié(s) sur " + cibles.length + ".");

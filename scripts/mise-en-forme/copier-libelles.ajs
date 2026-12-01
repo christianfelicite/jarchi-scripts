@@ -54,13 +54,10 @@ function choisirSource(objets) {
         exit();
     }
     if (candidats.length === 1) return candidats[0];
-    for (var i = 0; i < candidats.length; i++) {
-        var o = candidats[i];
-        if (window.confirm("Plusieurs objets sélectionnés ont un label.\n\n" +
-                "Source = " + libelleObjet(o) + " ?\nLabel : « " + apercu(o.labelExpression) + " »")) {
-            return o;
-        }
-    }
+    var source = designer(candidats, "Plusieurs objets sélectionnés ont un label.", function (o) {
+        return "Source = " + libelleObjet(o) + " ?\nLabel : « " + apercu(o.labelExpression) + " »";
+    });
+    if (source) return source;
     console.log("Aucune source choisie : copie annulée.");
     exit();
 }
