@@ -28,9 +28,10 @@
  *              puis l'enregistre dans le dossier choisi. Un fichier existant
  *              du même nom est remplacé. Aucun fichier n'est créé pour un
  *              export vide ou en échec ; les autres exports sont produits.
- *              Option demandée au lancement, valable pour tous les exports :
- *              garder aussi les relations non dessinées entre concepts
- *              conservés, sauf celles exclues.
+ *              Choix au lancement : les exports à produire, parmi tous les
+ *              noms trouvés (tous cochés par défaut), puis, pour tous les
+ *              exports, garder ou non les relations non dessinées entre
+ *              concepts conservés, sauf celles exclues.
  * Priorité   : un concept exclu reste exporté s'il est affiché dans une vue
  *              exportée ou s'il est l'extrémité d'une relation exportée, faute
  *              de quoi la vue ou la relation serait cassée. Chaque cas est
@@ -45,6 +46,7 @@
  *              « export » (oui/non) n'est plus lue : signalée dans la console.
  */
 load(__DIR__ + "../lib/commun.js");
+load(__DIR__ + "../lib/tableau.js");
 
 const PROP_EXPORT = "nom_modele_export";
 const SEPARATEUR = ";";
@@ -157,6 +159,7 @@ function decision(o, k) {
 const source = inventaire(model);
 const tous = [].concat(source.racines, source.dossiers, source.vues, source.elements, source.relations);
 const exportsDemandes = new Map(); // clé → nom tel qu'écrit la première fois
+const marques = new Map();         // clé → nombre d'objets marqués directement
 let anciens = 0;
 tous.forEach(o => {
   (o.prop(PROP_EXPORT, true) || []).forEach(val => {
@@ -166,6 +169,7 @@ tous.forEach(o => {
         exportsDemandes.set(cle(nom), nom);
     });
   });
+  marquage(o).exports.forEach(k => marques.set(k, (marques.get(k) || 0) + 1));
   if (o.prop(ANCIENNE_PROP) != null) anciens++;
 });
 if (anciens > 0)
@@ -175,10 +179,71 @@ if (exportsDemandes.size === 0) {
   window.alert("Aucun objet ne porte la propriété « " + PROP_EXPORT + " ». Aucun fichier créé.");
   exit();
 }
-const noms = Array.from(exportsDemandes.values()).sort((a, b) => a.localeCompare(b));
-console.log("Exports demandés (" + noms.length + ") : " + noms.join(", "));
+const trouves = Array.from(exportsDemandes.values()).sort((a, b) => a.localeCompare(b));
+console.log("Exports trouvés (" + trouves.length + ") : " + trouves.join(", "));
 
-window.alert("Étape 1/2 : choisis le dossier où créer les " + noms.length + " fichier(s) d'export :\n\n" +
+// Fenêtre de choix des exports : une case par nom, toutes cochées.
+// Retourne les noms cochés, ou null si la fenêtre est annulée ou fermée.
+function choisirExports(liste) {
+  let retenus = null;
+  const fenetre = new Shell(shell, SWT.DIALOG_TRIM | SWT.RESIZE | SWT.APPLICATION_MODAL);
+  fenetre.setText("Étape 1/3 : exports à produire");
+  fenetre.setLayout(new GridLayout(5, false));
+
+  const tableau = new Table(fenetre, SWT.BORDER | SWT.CHECK | SWT.FULL_SELECTION | SWT.V_SCROLL);
+  tableau.setHeaderVisible(true);
+  tableau.setLinesVisible(true);
+  const gd = new GridData(SWT.FILL, SWT.FILL, true, true, 5, 1);
+  gd.heightHint = Math.min(400, 24 * (liste.length + 1));
+  tableau.setLayoutData(gd);
+  ["Modèle d'export", "Fichier", "Objets marqués"].forEach(t => {
+    new TableColumn(tableau, SWT.LEFT).setText(t);
+  });
+  liste.forEach(nom => {
+    const ligne = new TableItem(tableau, SWT.NONE);
+    ligne.setText(Java.to([nom, nomDeFichier(nom, "archimate"),
+                           String(marques.get(cle(nom)) || 0)], "java.lang.String[]"));
+    ligne.setChecked(true);
+  });
+  Java.from(tableau.getColumns()).forEach(c => c.pack());
+
+  const etat = new Label(fenetre, SWT.NONE);
+  etat.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+  const [tout, rien, ok, annuler] = ["Tout cocher", "Tout décocher", "Exporter", "Annuler"].map(t => {
+    const b = new Button(fenetre, SWT.PUSH);
+    b.setText(t);
+    return b;
+  });
+
+  const items = () => Java.from(tableau.getItems());
+  const majEtat = () => {
+    const n = items().filter(i => i.getChecked()).length;
+    etat.setText(n + " export(s) sur " + liste.length);
+    ok.setEnabled(n > 0);
+  };
+  const cocher = v => { items().forEach(i => i.setChecked(v)); majEtat(); };
+  ecouter(tableau, SWT.Selection, e => { if (e.detail === SWT.CHECK) majEtat(); });
+  ecouter(tout, SWT.Selection, () => cocher(true));
+  ecouter(rien, SWT.Selection, () => cocher(false));
+  ecouter(ok, SWT.Selection, () => {
+    const coches = items().map(i => i.getChecked());
+    retenus = liste.filter((nom, i) => coches[i]);
+    fenetre.close();
+  });
+  ecouter(annuler, SWT.Selection, () => fenetre.close());
+  fenetre.setDefaultButton(ok);
+  majEtat();
+  fenetre.pack();
+  fenetre.open();
+  attendreFermeture(fenetre);
+  return retenus;
+}
+
+const noms = choisirExports(trouves);
+if (!noms) { console.log("Annulé : aucun export choisi."); exit(); }
+console.log("Exports choisis (" + noms.length + ") : " + noms.join(", "));
+
+window.alert("Étape 2/3 : choisis le dossier où créer les " + noms.length + " fichier(s) d'export :\n\n" +
              noms.map(n => "  " + nomDeFichier(n, "archimate")).join("\n") +
              "\n\nUn fichier existant du même nom sera remplacé.");
 const dossierExport = window.promptOpenDirectory({ title: "Dossier des exports" });
@@ -187,7 +252,7 @@ const dstDir = Paths.get(String(dossierExport)).toAbsolutePath();
 console.log("Dossier : " + dstDir);
 
 const KEEP_HIDDEN_RELATIONS = window.confirm(
-  "Étape 2/2 : garder aussi les relations non dessinées entre éléments exportés ?\n\n" +
+  "Étape 3/3 : garder aussi les relations non dessinées entre éléments exportés ?\n\n" +
   "OK : oui, toutes les relations entre éléments conservés, sauf celles exclues.\n" +
   "Annuler : non, uniquement les relations visibles ou marquées."
 );
