@@ -1,0 +1,21 @@
+/*
+ * Objectif   : rendre à l'arbre du modèle son affichage complet, en retirant
+ *              les filtres posés par elements-orphelins.ajs et
+ *              concepts-hors-vue.ajs.
+ * Prérequis  : aucun.
+ * Effets     : aucun sur le modèle. Lecture seule. Seul l'affichage de l'arbre
+ *              change.
+ *
+ * Le bouton de réinitialisation de la barre de recherche d'Archi ne retire
+ * que le filtre de recherche d'Archi, pas ceux de ces scripts.
+ */
+load(__DIR__ + "../lib/commun.js");
+load(__DIR__ + "../lib/filtre-arbre.js");
+
+console.clear();
+titre("Retrait des filtres de l'arbre");
+
+var n = retirerFiltresArbre();
+console.log(n === 0
+    ? "Aucun filtre actif : l'arbre affiche déjà tout le modèle."
+    : n + " filtre(s) retiré(s) : l'arbre affiche de nouveau tout le modèle.");

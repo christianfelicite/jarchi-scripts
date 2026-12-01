@@ -1,0 +1,58 @@
+/*
+ * Objectif   : repérer les éléments et relations qui ne figurent dans aucune
+ *              vue. Liste dans la console et filtre sur l'arbre du modèle.
+ * Prérequis  : un modèle sélectionné.
+ * Effets     : aucun sur le modèle. Lecture seule. Seul l'affichage de l'arbre
+ *              change.
+ *
+ * Bascule : relancer le script retire le filtre (sans réafficher la liste).
+ * La liste est l'état au lancement. L'arbre, lui, est recalculé après chaque
+ * modification du modèle (et chaque annulation ou rétablissement) : un
+ * concept posé dans une vue disparaît, un concept retiré de sa dernière vue
+ * apparaît.
+ * Les vues sont masquées ; les autres modèles ouverts ne sont pas filtrés.
+ * Le filtre se combine avec la barre de recherche d'Archi et avec celui de
+ * elements-orphelins.ajs. Il ne survit pas à la fermeture d'Archi.
+ */
+load(__DIR__ + "../lib/commun.js");
+load(__DIR__ + "../lib/filtre-arbre.js");
+
+exigerModele();
+console.clear();
+titre("Concepts hors vue");
+
+var pose = basculerFiltreArbre("jarchi-scripts.concepts-hors-vue", function (o) {
+    return o instanceof IArchimateConcept && o.getReferencingDiagramComponents().isEmpty();
+});
+
+if (!pose) {
+    console.log("Filtre retiré : l'arbre affiche de nouveau tout le modèle.");
+    exit();
+}
+
+var elements = [], relations = [];
+$("concept").each(function (c) {
+    if ($(c).viewRefs().size() > 0) return;
+    (/-relationship$/.test(c.type) ? relations : elements).push(c);
+});
+
+function parTypePuisNom(a, b) {
+    return a.type.localeCompare(b.type) || a.name.localeCompare(b.name);
+}
+elements.sort(parTypePuisNom);
+relations.sort(parTypePuisNom);
+
+titre("Éléments (" + elements.length + ")");
+elements.forEach(function (e) {
+    console.log(e.type + "\t" + e.name);
+});
+
+titre("Relations (" + relations.length + ")");
+relations.forEach(function (r) {
+    console.log(r.type + "\t" + (r.name || "(sans nom)") + "\t"
+        + r.source.name + " → " + r.target.name);
+});
+
+console.log("");
+console.log((elements.length + relations.length) + " concept(s) hors vue, affiché(s) dans l'arbre.");
+console.log("Relancer le script pour retirer le filtre.");
