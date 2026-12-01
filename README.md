@@ -30,7 +30,7 @@ Le détail (prérequis, règles, limites) est dans l'en-tête de chaque script.
 
 | Script | Sélection | Effet |
 |---|---|---|
-| `qualite/elements-orphelins.ajs` | un modèle | Lecture seule. Filtre l'arbre du modèle : n'y restent que les éléments sans aucune relation, dans leurs dossiers ; relations et vues masquées. Filtre réévalué à chaque rafraîchissement de l'arbre. Relancer le script retire le filtre. |
+| `qualite/elements-orphelins.ajs` | un modèle | Lecture seule. Filtre l'arbre du modèle : n'y restent que les éléments sans aucune relation, dans leurs dossiers ; relations et vues masquées. Arbre recalculé après chaque modification, annulation ou rétablissement. Relancer le script retire le filtre. |
 | `consultation/historique-element.ajs` | un seul élément, relation ou vue ; modèle géré par coArchi 1 | Lecture seule. Affiche l'historique Git de l'objet dans un tableau (date, auteur, action, message, commit), avec tri, filtre et détail du commit au double-clic. Demande la commande `git` (variable `GIT` de `lib/git.js`). |
 | `edition/formulaire-vue.ajs` | une ou plusieurs vues, ou un objet dans une vue ouverte | **Modifie le modèle**, après confirmation. Tableau éditable des éléments et relations des vues : nom, spécialisation, documentation, propriétés, attributs de certaines relations (type d'accès, force, sens). Les modifications valent pour toutes les vues où figurent les concepts. |
 | `edition/restaurer-element.ajs` | un seul élément ou une seule relation ; modèle géré par coArchi 1 | **Modifie le modèle**, après confirmation. Rend à l'élément le nom, la documentation et les propriétés qu'il avait à un commit choisi dans son historique. Le dépôt n'est pas modifié : la restauration est à valider par « Commit » dans coArchi. |
