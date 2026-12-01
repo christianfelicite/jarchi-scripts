@@ -20,6 +20,16 @@ function exigerSelection() {
     return $(selection);
 }
 
+/**
+ * Arrêt avec message dans la console ET dans une fenêtre : la console jArchi
+ * n'est pas toujours ouverte, un arrêt silencieux passerait pour un échec.
+ */
+function arreter(message) {
+    console.log(message);
+    window.alert(message);
+    exit();
+}
+
 /** Affiche un titre de section dans la console. */
 function titre(texte) {
     console.log("");
