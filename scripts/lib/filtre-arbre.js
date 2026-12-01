@@ -52,13 +52,25 @@ function retirerFiltreArbre(arbre, cle) {
     return true;
 }
 
-/** Retire tous les filtres posés par cette bibliothèque. Retourne leur nombre. */
+/**
+ * Retire tous les filtres posés par cette bibliothèque, puis tout autre filtre
+ * de l'arbre créé par un script (classe hors Archi) : filtres d'une version
+ * antérieure de ces scripts, absents de la liste des filtres actifs. Le filtre
+ * de la barre de recherche d'Archi est conservé. Retourne le nombre retiré.
+ */
 function retirerFiltresArbre() {
     var arbre = arbreDuModele();
     var n = 0;
     lireRegistreFiltres(arbre).forEach(function (cle) {
         if (retirerFiltreArbre(arbre, cle)) n++;
     });
+    var filtres = arbre.getFilters();
+    for (var i = 0; i < filtres.length; i++) {
+        if (String(filtres[i].getClass().getName()).indexOf("com.archimatetool.") !== 0) {
+            arbre.removeFilter(filtres[i]);
+            n++;
+        }
+    }
     return n;
 }
 
