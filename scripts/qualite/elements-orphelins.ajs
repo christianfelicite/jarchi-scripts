@@ -14,98 +14,22 @@
  * Le filtre ne survit pas à la fermeture d'Archi.
  */
 load(__DIR__ + "../lib/commun.js");
-
-var ITreeModelView = Java.type("com.archimatetool.editor.views.tree.ITreeModelView");
-var IEditorModelManager = Java.type("com.archimatetool.editor.model.IEditorModelManager");
-var ViewerFilter = Java.type("org.eclipse.jface.viewers.ViewerFilter");
-var AbstractTreeViewer = Java.type("org.eclipse.jface.viewers.AbstractTreeViewer");
-var IArchimateModel = Java.type("com.archimatetool.model.IArchimateModel");
-var IArchimateElement = Java.type("com.archimatetool.model.IArchimateElement");
-var IFolder = Java.type("com.archimatetool.model.IFolder");
-var CommandStack = Java.type("org.eclipse.gef.commands.CommandStack");
-var CommandStackEventListener = Java.type("org.eclipse.gef.commands.CommandStackEventListener");
-
-// Clés sous lesquelles le filtre et son écouteur sont rangés sur l'arbre,
-// pour les retrouver au lancement suivant.
-var CLE_FILTRE = "jarchi-scripts.elements-orphelins.filtre";
-var CLE_PILE = "jarchi-scripts.elements-orphelins.pile";
-var CLE_ECOUTEUR = "jarchi-scripts.elements-orphelins.ecouteur";
+load(__DIR__ + "../lib/filtre-arbre.js");
 
 exigerModele();
 console.clear();
 titre("Éléments orphelins");
 
-var arbre = workbenchwindow.getActivePage().showView(ITreeModelView.ID).getViewer();
+var pose = basculerFiltreArbre("jarchi-scripts.elements-orphelins", function (o) {
+    return o instanceof IArchimateElement
+        && o.getSourceRelationships().isEmpty()
+        && o.getTargetRelationships().isEmpty();
+});
 
-var actif = arbre.getData(CLE_FILTRE);
-if (actif) {
-    arbre.removeFilter(actif);
-    arbre.getData(CLE_PILE).removeCommandStackEventListener(arbre.getData(CLE_ECOUTEUR));
-    arbre.setData(CLE_FILTRE, null);
-    arbre.setData(CLE_PILE, null);
-    arbre.setData(CLE_ECOUTEUR, null);
+if (!pose) {
     console.log("Filtre retiré : l'arbre affiche de nouveau tout le modèle.");
     exit();
 }
-
-var idModele = String(model.id);
-
-function estOrphelin(element) {
-    return element.getSourceRelationships().isEmpty()
-        && element.getTargetRelationships().isEmpty();
-}
-
-/** Un dossier reste visible s'il contient, à une profondeur quelconque, un orphelin. */
-function contientOrphelin(dossier) {
-    var elements = dossier.getElements();
-    for (var i = 0; i < elements.size(); i++) {
-        var o = elements.get(i);
-        if (o instanceof IArchimateElement && estOrphelin(o)) return true;
-    }
-    var sousDossiers = dossier.getFolders();
-    for (var j = 0; j < sousDossiers.size(); j++) {
-        if (contientOrphelin(sousDossiers.get(j))) return true;
-    }
-    return false;
-}
-
-var Filtre = Java.extend(ViewerFilter, {
-    select: function (viewer, parent, o) {
-        if (o instanceof IArchimateModel) return true;
-        var m = o.getArchimateModel ? o.getArchimateModel() : null;
-        if (!m || String(m.getId()) !== idModele) return true;
-        if (o instanceof IArchimateElement) return estOrphelin(o);
-        if (o instanceof IFolder) return contientOrphelin(o);
-        return false;
-    }
-});
-
-var modeleArchi = null;
-var modeles = IEditorModelManager.INSTANCE.getModels();
-for (var i = 0; i < modeles.size(); i++) {
-    if (String(modeles.get(i).getId()) === idModele) modeleArchi = modeles.get(i);
-}
-
-// Archi ne rafraîchit que le dossier de l'objet modifié : créer une relation
-// rafraîchit le dossier des relations, pas ceux de ses extrémités. Sans
-// recalcul complet, le filtre resterait figé sur l'état du lancement.
-var Ecouteur = Java.extend(CommandStackEventListener, {
-    stackChanged: function (evenement) {
-        if (evenement.isPostChangeEvent() && !arbre.getControl().isDisposed()) {
-            arbre.refresh();
-        }
-    }
-});
-
-var filtre = new Filtre();
-var ecouteur = new Ecouteur();
-var pile = modeleArchi.getAdapter(CommandStack.class);
-pile.addCommandStackEventListener(ecouteur);
-arbre.addFilter(filtre);
-arbre.setData(CLE_FILTRE, filtre);
-arbre.setData(CLE_PILE, pile);
-arbre.setData(CLE_ECOUTEUR, ecouteur);
-arbre.expandToLevel(modeleArchi, AbstractTreeViewer.ALL_LEVELS);
 
 var nombre = $("element").filter(function (e) {
     return $(e).rels().size() === 0;
