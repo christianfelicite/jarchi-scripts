@@ -5,7 +5,9 @@
  * Le filtre ne touche pas au modèle : il masque des objets de l'arbre.
  * Il se combine avec la barre de recherche d'Archi et avec les autres filtres
  * posés par cette bibliothèque (clés différentes). Il ne survit pas à la
- * fermeture d'Archi.
+ * fermeture d'Archi. Le bouton de réinitialisation de la barre de recherche
+ * d'Archi ne le retire pas : relancer le script qui l'a posé, ou lancer
+ * retirerFiltresArbre().
  */
 
 var ITreeModelView = Java.type("com.archimatetool.editor.views.tree.ITreeModelView");
@@ -18,6 +20,47 @@ var IArchimateModel = Java.type("com.archimatetool.model.IArchimateModel");
 var IArchimateElement = Java.type("com.archimatetool.model.IArchimateElement");
 var IArchimateConcept = Java.type("com.archimatetool.model.IArchimateConcept");
 var IFolder = Java.type("com.archimatetool.model.IFolder");
+
+// Clé, sur l'arbre, de la liste des filtres actifs (clés séparées par « | »).
+var CLE_REGISTRE_FILTRES = "jarchi-scripts.filtres-arbre";
+
+/** Viewer de l'arbre du modèle ; ouvre la vue « Modèles » si elle est fermée. */
+function arbreDuModele() {
+    return workbenchwindow.getActivePage().showView(ITreeModelView.ID).getViewer();
+}
+
+function lireRegistreFiltres(arbre) {
+    var v = arbre.getData(CLE_REGISTRE_FILTRES);
+    return v ? String(v).split("|") : [];
+}
+
+function ecrireRegistreFiltres(arbre, cles) {
+    arbre.setData(CLE_REGISTRE_FILTRES, cles.length ? cles.join("|") : null);
+}
+
+/** Retire le filtre posé sous cette clé. Retourne false s'il n'y en avait pas. */
+function retirerFiltreArbre(arbre, cle) {
+    var cleFiltre = cle + ".filtre", clePile = cle + ".pile", cleEcouteur = cle + ".ecouteur";
+    var actif = arbre.getData(cleFiltre);
+    ecrireRegistreFiltres(arbre, lireRegistreFiltres(arbre).filter(function (c) { return c !== cle; }));
+    if (!actif) return false;
+    arbre.removeFilter(actif);
+    arbre.getData(clePile).removeCommandStackEventListener(arbre.getData(cleEcouteur));
+    arbre.setData(cleFiltre, null);
+    arbre.setData(clePile, null);
+    arbre.setData(cleEcouteur, null);
+    return true;
+}
+
+/** Retire tous les filtres posés par cette bibliothèque. Retourne leur nombre. */
+function retirerFiltresArbre() {
+    var arbre = arbreDuModele();
+    var n = 0;
+    lireRegistreFiltres(arbre).forEach(function (cle) {
+        if (retirerFiltreArbre(arbre, cle)) n++;
+    });
+    return n;
+}
 
 /**
  * Pose un filtre sur l'arbre du modèle sélectionné, ou le retire s'il est
@@ -37,18 +80,8 @@ var IFolder = Java.type("com.archimatetool.model.IFolder");
  * Retourne true si le filtre vient d'être posé, false s'il vient d'être retiré.
  */
 function basculerFiltreArbre(cle, garder) {
-    var arbre = workbenchwindow.getActivePage().showView(ITreeModelView.ID).getViewer();
-    var cleFiltre = cle + ".filtre", clePile = cle + ".pile", cleEcouteur = cle + ".ecouteur";
-
-    var actif = arbre.getData(cleFiltre);
-    if (actif) {
-        arbre.removeFilter(actif);
-        arbre.getData(clePile).removeCommandStackEventListener(arbre.getData(cleEcouteur));
-        arbre.setData(cleFiltre, null);
-        arbre.setData(clePile, null);
-        arbre.setData(cleEcouteur, null);
-        return false;
-    }
+    var arbre = arbreDuModele();
+    if (retirerFiltreArbre(arbre, cle)) return false;
 
     var idModele = String(model.id);
 
@@ -93,9 +126,10 @@ function basculerFiltreArbre(cle, garder) {
     var pile = modeleArchi.getAdapter(CommandStack.class);
     pile.addCommandStackEventListener(ecouteur);
     arbre.addFilter(filtre);
-    arbre.setData(cleFiltre, filtre);
-    arbre.setData(clePile, pile);
-    arbre.setData(cleEcouteur, ecouteur);
+    arbre.setData(cle + ".filtre", filtre);
+    arbre.setData(cle + ".pile", pile);
+    arbre.setData(cle + ".ecouteur", ecouteur);
+    ecrireRegistreFiltres(arbre, lireRegistreFiltres(arbre).concat([cle]));
     arbre.expandToLevel(modeleArchi, AbstractTreeViewer.ALL_LEVELS);
     return true;
 }
