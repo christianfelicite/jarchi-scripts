@@ -1,0 +1,132 @@
+/*
+ * Objectif   : limiter la largeur du texte affiché par les objets de vue, en
+ *              repliant le texte à N caractères par ligne (« wordwrap »).
+ * Prérequis  : sélectionner des objets dans une vue ouverte, ou une ou
+ *              plusieurs vues dans l'arbre du modèle (tous leurs éléments et
+ *              groupes sont alors traités, pas les connexions).
+ * Effets     : MODIFIE LES VUES, après confirmation. Le label (onglet
+ *              « Label ») de chaque objet devient ${wordwrap:N:…}, expression
+ *              native d'Archi : le texte est replié aux espaces, sans dépasser
+ *              N caractères par ligne (un mot plus long reste entier). Le
+ *              repli est dynamique : un renommage du concept est suivi. Les
+ *              concepts ne changent pas. Compte rendu dans la console.
+ * Label      : objet sans label : il reçoit ${wordwrap:N:${name}}. Label
+ *              existant : il est englobé, ${wordwrap:N:<label existant>}.
+ *              Label déjà replié : seule la largeur N est remplacée. Relancer
+ *              le script ne cumule donc pas les replis.
+ * Retrait    : saisir 0 retire le repli. Un label réduit à ${name} est
+ *              supprimé ; sinon le label d'origine est rétabli.
+ * Limites    : demande Archi 4.8 ou plus (expression wordwrap). Un objet qui
+ *              n'accepte pas de label (note, image…) est ignoré et signalé.
+ *              Un texte contenant « } » coupe l'expression wordwrap d'Archi.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var LARGEUR_DEFAUT = 25;                              // caractères par ligne proposés
+var EXPRESSION_NOM = "${name}";                      // label posé sur un objet sans label
+var REPLI = /^\$\{wordwrap:\d+:([\s\S]*)\}$/;         // label déjà replié par ce script
+
+function libelleObjet(o) {
+    var nom = lire(o, "name") || "(sans nom)";
+    var vue = lire(o, "view");
+    return nom + " [" + o.type + "]" + (vue ? " — vue « " + vue.name + " »" : "");
+}
+
+function estVue(o) {
+    return o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model";
+}
+
+/**
+ * Objets à traiter, sans doublon : objets de vue sélectionnés tels quels ;
+ * pour une vue sélectionnée, ses éléments et groupes.
+ */
+function objetsCibles() {
+    var objets = [], vus = {};
+    function ajouter(o) {
+        if (vus[o.id]) return;
+        vus[o.id] = true;
+        objets.push(o);
+    }
+    exigerSelection().each(function (o) {
+        if (estVue(o)) {
+            $(o).find().each(function (enfant) {
+                if (enfant.type === "diagram-model-group" || (lire(enfant, "concept") && !lire(enfant, "source"))) ajouter(enfant);
+            });
+        } else if (lire(o, "view")) {
+            ajouter(o);
+        }
+    });
+    return objets;
+}
+
+/** Largeur saisie : entier ≥ 0, ou null si l'utilisateur annule. */
+function demanderLargeur() {
+    var saisie = window.prompt("Nombre maximal de caractères par ligne (0 = retirer le repli) :", String(LARGEUR_DEFAUT));
+    if (saisie === null || saisie === undefined) return null;
+    var texte = String(saisie).trim();
+    if (!/^\d+$/.test(texte)) {
+        console.error("Largeur invalide : « " + texte + " ». Saisir un entier ≥ 0.");
+        exit();
+    }
+    return parseInt(texte, 10);
+}
+
+/** Label sans repli : contenu du wordwrap posé, sinon le label tel quel. */
+function labelInterieur(label) {
+    if (label === undefined) return undefined;
+    var m = REPLI.exec(String(label));
+    return m ? m[1] : String(label);
+}
+
+/** Label attendu pour la largeur demandée ; undefined = pas de label. */
+function labelAttendu(label, largeur) {
+    var interieur = labelInterieur(label);
+    if (largeur === 0) return interieur === EXPRESSION_NOM ? undefined : interieur;
+    return "${wordwrap:" + largeur + ":" + (interieur === undefined ? EXPRESSION_NOM : interieur) + "}";
+}
+
+console.clear();
+var objets = objetsCibles();
+if (objets.length === 0) {
+    console.error("Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
+    exit();
+}
+
+var largeur = demanderLargeur();
+if (largeur === null) {
+    console.log("Repli annulé.");
+    exit();
+}
+
+var question = largeur === 0
+    ? "Retirer le repli du texte de " + objets.length + " objet(s) ?"
+    : "Replier le texte de " + objets.length + " objet(s) à " + largeur + " caractères par ligne ?";
+if (!window.confirm(question)) {
+    console.log("Repli annulé.");
+    exit();
+}
+
+titre(largeur === 0 ? "Retrait du repli" : "Repli à " + largeur + " caractères");
+var modifies = 0, inchanges = 0, ignores = 0;
+objets.forEach(function (o) {
+    var existant = lire(o, "labelExpression");
+    var attendu = labelAttendu(existant, largeur);
+    if (attendu === existant) {
+        inchanges++;
+        console.log("  déjà à jour : " + libelleObjet(o));
+        return;
+    }
+    try {
+        o.labelExpression = attendu === undefined ? "" : attendu;
+    } catch (err) {
+        // objet sans label possible : constaté par la relecture ci-dessous
+    }
+    if (lire(o, "labelExpression") === attendu) {
+        modifies++;
+        console.log("  modifié     : " + libelleObjet(o));
+    } else {
+        ignores++;
+        console.log("  ignoré      : " + libelleObjet(o) + " (pas de label possible)");
+    }
+});
+console.log(modifies + " objet(s) modifié(s), " + inchanges + " déjà à jour, " + ignores + " ignoré(s).");
