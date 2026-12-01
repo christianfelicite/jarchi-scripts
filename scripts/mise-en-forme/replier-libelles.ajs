@@ -85,6 +85,7 @@ function labelAttendu(label, largeur) {
     return "${wordwrap:" + largeur + ":" + (interieur === undefined ? EXPRESSION_NOM : interieur) + "}";
 }
 
+console.clear();
 var objets = objetsCibles();
 if (objets.length === 0) {
     console.error("Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
