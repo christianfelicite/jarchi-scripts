@@ -62,6 +62,18 @@ function vuesSelectionnees() {
     return vues;
 }
 
+/** Description d'un objet pour les messages : nom, type et vue s'il est dans une vue. */
+function libelleObjet(o) {
+    var nom = lire(o, "name") || "(sans nom)";
+    var vue = lire(o, "view");
+    return nom + " [" + o.type + "]" + (vue ? " — vue « " + vue.name + " »" : "");
+}
+
+/** Vrai si l'objet est une vue (ArchiMate, esquisse ou canevas). */
+function estVue(o) {
+    return o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model";
+}
+
 /** Nom de fichier sûr, dérivé d'un libellé. */
 function nomDeFichier(libelle, extension) {
     return String(libelle).replace(/[\\\/:*?"<>|]/g, "_") + "." + extension;

@@ -26,16 +26,6 @@ var LARGEUR_DEFAUT = 25;                              // caractères par ligne p
 var EXPRESSION_NOM = "${name}";                      // label posé sur un objet sans label
 var REPLI = /^\$\{wordwrap:\d+:([\s\S]*)\}$/;         // label déjà replié par ce script
 
-function libelleObjet(o) {
-    var nom = lire(o, "name") || "(sans nom)";
-    var vue = lire(o, "view");
-    return nom + " [" + o.type + "]" + (vue ? " — vue « " + vue.name + " »" : "");
-}
-
-function estVue(o) {
-    return o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model";
-}
-
 /**
  * Objets à traiter, sans doublon : objets de vue sélectionnés tels quels ;
  * pour une vue sélectionnée, ses éléments et groupes.

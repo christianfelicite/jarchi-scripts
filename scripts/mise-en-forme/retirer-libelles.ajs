@@ -1,0 +1,74 @@
+/*
+ * Objectif   : retirer le label (onglet « Label » des propriétés d'un objet de
+ *              vue) des objets sélectionnés. L'objet réaffiche alors son texte
+ *              par défaut (le nom du concept, ou le contenu d'une note).
+ * Prérequis  : sélectionner des objets dans une vue ouverte (éléments,
+ *              groupes, notes, connexions…), ou une ou plusieurs vues dans
+ *              l'arbre du modèle : tous leurs objets sont alors traités,
+ *              connexions comprises.
+ * Effets     : MODIFIE LES VUES, après confirmation. Le label de chaque objet
+ *              est vidé. Les concepts (nom, documentation, propriétés) ne
+ *              changent pas. Seuls les objets qui ont un label sont comptés ;
+ *              relancer le script ne change rien. Compte rendu dans la console.
+ * Limite     : le label retiré n'est conservé nulle part. Pour le récupérer,
+ *              annuler (Ctrl+Z) avant toute autre modification.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var LONGUEUR_APERCU = 60;  // caractères de label affichés dans la console
+
+function apercu(expr) {
+    var une = String(expr).replace(/\r?\n/g, " ⏎ ");
+    return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
+}
+
+/**
+ * Objets de vue qui ont un label, sans doublon : objets sélectionnés dans
+ * une vue ; pour une vue sélectionnée, tous ses objets.
+ */
+function objetsAvecLabel() {
+    var objets = [], vus = {};
+    function ajouter(o) {
+        if (vus[o.id] || lire(o, "labelExpression") === undefined) return;
+        vus[o.id] = true;
+        objets.push(o);
+    }
+    exigerSelection().each(function (o) {
+        if (estVue(o)) {
+            $(o).find().each(ajouter);
+        } else if (lire(o, "view")) {
+            ajouter(o);
+        }
+    });
+    return objets;
+}
+
+console.clear();
+var objets = objetsAvecLabel();
+if (objets.length === 0) {
+    arreter("Aucun objet sélectionné n'a de label. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
+}
+
+if (!window.confirm("Retirer le label de " + objets.length + " objet(s) ?")) {
+    console.log("Retrait annulé.");
+    exit();
+}
+
+titre("Retrait des labels");
+var retires = 0, echecs = 0;
+objets.forEach(function (o) {
+    var ancien = o.labelExpression;
+    try {
+        o.labelExpression = "";
+    } catch (err) {
+        // échec constaté par la relecture ci-dessous
+    }
+    if (lire(o, "labelExpression") === undefined) {
+        retires++;
+        console.log("  retiré : " + libelleObjet(o) + " — « " + apercu(ancien) + " »");
+    } else {
+        echecs++;
+        console.error("  échec  : " + libelleObjet(o));
+    }
+});
+console.log(retires + " label(s) retiré(s), " + echecs + " échec(s).");
