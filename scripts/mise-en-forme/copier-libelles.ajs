@@ -28,17 +28,11 @@ function apercu(expr) {
     return une.length > LONGUEUR_APERCU ? une.substring(0, LONGUEUR_APERCU) + "…" : une;
 }
 
-function libelleObjet(o) {
-    var nom = lire(o, "name") || "(sans nom)";
-    var vue = lire(o, "view");
-    return nom + " [" + o.type + "]" + (vue ? " — vue « " + vue.name + " »" : "");
-}
-
 /** Objets de vue de la sélection : on écarte les vues et les concepts de l'arbre. */
 function objetsDeVue() {
     var objets = [], vus = {};
     exigerSelection().each(function (o) {
-        if (o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model") return;
+        if (estVue(o)) return;
         if (!lire(o, "view") || vus[o.id]) return;
         vus[o.id] = true;
         objets.push(o);
