@@ -1,6 +1,7 @@
 /*
  * Objectif   : distinguer les objets superposés d'une même couche ArchiMate en
- *              éclaircissant leur couleur selon leur rang d'imbrication.
+ *              assombrissant (ou éclaircissant, voir MELANGE) leur couleur
+ *              selon leur rang d'imbrication.
  * Prérequis  : sélectionner une ou plusieurs vues dans l'arbre du modèle,
  *              ou un objet dans une vue ouverte.
  * Effets     : MODIFIE LES VUES SÉLECTIONNÉES, après confirmation. Change la
@@ -33,10 +34,11 @@
  *              d'une autre couche interrompt la chaîne.
  * Référence  : la propriété PROP_NIVEAU de l'élément (entier ≥ 0) fixe sa
  *              place dans l'imbrication, 0 étant le plus à l'extérieur. Elle
- *              remplace le niveau (intérieur clair) ou la profondeur
- *              (extérieur clair) calculés. Le dégradé reste dans le même sens :
- *              plus la valeur est grande, plus l'objet est clair en intérieur
- *              clair, et foncé en extérieur clair. Propriété absente : valeur
+ *              remplace le niveau (intérieur marqué) ou la profondeur
+ *              (extérieur marqué) calculés. Le dégradé reste dans le même
+ *              sens : plus la valeur est grande, plus l'objet est marqué en
+ *              intérieur marqué, et proche de sa couche en extérieur marqué.
+ *              Propriété absente : valeur
  *              calculée. Valeur non entière : valeur calculée, signalée dans
  *              la console.
  * Exclusion  : PROP_NIVEAU = VALEUR_EXCLU (casse indifférente) exclut l'objet
@@ -56,36 +58,51 @@
  *              imbriqué sans propriété prolonge donc la profondeur de
  *              référence de son conteneur, quelle que soit la couche.
  * Sens       : choisi au lancement, avec le retour aux couleurs par défaut.
- *              - Intérieur clair : rang = niveau. Le niveau 0 garde la couleur
- *                de la couche, les niveaux suivants s'éclaircissent. Deux
- *                objets d'une même couche au même niveau ont la même couleur.
- *              - Extérieur clair : rang = profondeur la plus grande des vues
- *                sélectionnées − profondeur. Les objets les plus profonds gardent la couleur
- *                de leur couche ; chaque niveau au-dessus, compté depuis
- *                l'extérieur, reçoit la même part de blanc, quelle que soit la
- *                couche et objets isolés compris. Deux objets d'une même
- *                couche à la même profondeur ont la même couleur, dans toutes
- *                les vues traitées ensemble. Une vue peu imbriquée traitée avec
- *                une vue plus profonde ressort donc plus claire. Limite : la
+ *              « Marqué » se lit « foncé » si MELANGE est sombre, « clair »
+ *              s'il est clair ; les messages affichent le bon mot.
+ *              - Intérieur marqué : rang = niveau. Le niveau 0 garde la
+ *                couleur de la couche, les niveaux suivants s'en éloignent.
+ *                Deux objets d'une même couche au même niveau ont la même
+ *                couleur.
+ *              - Extérieur marqué : rang = profondeur la plus grande des vues
+ *                sélectionnées − profondeur. Les objets les plus profonds
+ *                gardent la couleur de leur couche ; chaque niveau au-dessus,
+ *                compté depuis l'extérieur, reçoit la même part de MELANGE,
+ *                quelle que soit la couche et objets isolés compris. Deux
+ *                objets d'une même couche à la même profondeur ont la même
+ *                couleur, dans toutes les vues traitées ensemble. Une vue peu
+ *                imbriquée traitée avec une vue plus profonde ressort donc
+ *                plus marquée. Limite : la
  *                profondeur la plus grande dépend de la sélection ; traiter
  *                les vues en une seule fois pour garder des couleurs communes.
  *              Couleur de base : la couleur par défaut de la couche (COULEURS,
  *              lib). Une couleur personnalisée sur un objet de rang 1 et plus
  *              est donc remplacée, après avoir été notée (voir Mémoire).
- * Couleur    : au rang n, la couleur de base est mélangée au blanc dans la
- *              proportion min(BLANC_MAX, n × PAS), sur chaque composante
- *              rouge, verte et bleue. Même base et même rang donnent toujours
+ * Couleur    : au rang n, la couleur de base est mélangée à MELANGE dans la
+ *              proportion min(PLAFOND, n × PAS), sur chaque composante
+ *              rouge, verte et bleue. Les couleurs par défaut d'Archi sont
+ *              pâles : les éclaircir ne laisse presque aucune marge, d'où le
+ *              noir par défaut. PLAFOND borne l'assombrissement pour garder
+ *              le texte noir lisible. Même base et même rang donnent toujours
  *              la même couleur. Relancer le script dans le même sens ne
  *              change rien ; le relancer dans l'autre sens remplace le
  *              dégradé précédent.
+ * Réglages   : changer MELANGE, PAS ou PLAFOND change les teintes produites.
+ *              Ajouter alors l'ancien réglage à ANCIENS_REGLAGES : le script
+ *              reconnaît ainsi les teintes déjà posées (changement de sens,
+ *              retour aux couleurs par défaut).
  * Limite     : les couches « autre » (regroupement, jonction) ne sont pas
  *              traitées. Si les couleurs par défaut ont été changées dans les
  *              préférences d'Archi, ajuster COULEURS dans lib/commun.js.
  */
 load(__DIR__ + "../lib/commun.js");
 
-var PAS = 0.20;        // part de blanc ajoutée par rang
-var BLANC_MAX = 0.85;  // plafond : la couleur ne devient jamais tout à fait blanche
+var MELANGE = "#000000"; // couleur vers laquelle tend le dégradé : noir assombrit, blanc éclaircit
+var PAS = 0.10;          // part de MELANGE ajoutée par rang
+var PLAFOND = 0.40;      // part maximale : 4 rangs distincts, texte noir lisible (contraste ≥ 4,5:1)
+// Réglages précédents [MELANGE, PAS, PLAFOND] : leurs teintes restent reconnues.
+var ANCIENS_REGLAGES = [["#ffffff", 0.20, 0.85]];
+var MARQUE = luminance(MELANGE) > 127 ? "clair" : "foncé"; // effet du dégradé, pour les messages
 var PROP_NIVEAU = "niveau_degrade"; // propriété de l'élément qui fixe son niveau de référence
 var VALEUR_EXCLU = "exclu";         // valeur de PROP_NIVEAU qui exclut l'objet du dégradé
 var PROP_ORIGINE = "couleur_origine_degrade"; // propriété de la vue qui note les couleurs remplacées
@@ -94,16 +111,23 @@ function normaliser(c) {
     return c ? String(c).trim().toLowerCase() : null;
 }
 
+/** Moyenne des composantes RVB d'une couleur #rrggbb, de 0 à 255. */
+function luminance(couleur) {
+    return [1, 3, 5].reduce(function (s, i) { return s + parseInt(couleur.substr(i, 2), 16); }, 0) / 3;
+}
+
 /**
- * Couleur du rang n : chaque canal RVB de la base est rapproché de 255 dans
- * la proportion min(BLANC_MAX, n × PAS). La couleur garde sa teinte et
- * s'éclaircit.
+ * Couleur du rang n : chaque canal RVB de la base est rapproché de celui de
+ * melange dans la proportion min(plafond, n × pas). La couleur garde sa
+ * teinte. Réglage courant par défaut.
  */
-function couleurRang(base, n) {
-    var f = Math.min(BLANC_MAX, n * PAS);
+function couleurRang(base, n, melange, pas, plafond) {
+    if (melange === undefined) { melange = MELANGE; pas = PAS; plafond = PLAFOND; }
+    var f = Math.min(plafond, n * pas);
     return "#" + [1, 3, 5].map(function (i) {
         var c = parseInt(base.substr(i, 2), 16);
-        var x = Math.round(c + (255 - c) * f);
+        var m = parseInt(melange.substr(i, 2), 16);
+        var x = Math.round(c + (m - c) * f);
         return ("0" + x.toString(16)).slice(-2);
     }).join("");
 }
@@ -129,10 +153,12 @@ function estExclu(c) {
 /** Vrai si la couleur est une teinte que ce script produit pour la couche k. */
 function estTeinte(couleur, k) {
     var defaut = normaliser(COULEURS[k]);
-    for (var r = 1; r * PAS < BLANC_MAX + PAS; r++) {
-        if (couleur === couleurRang(defaut, r)) return true;
-    }
-    return false;
+    return [[MELANGE, PAS, PLAFOND]].concat(ANCIENS_REGLAGES).some(function (g) {
+        for (var r = 1; r * g[1] < g[2] + g[1]; r++) {
+            if (couleur === couleurRang(defaut, r, normaliser(g[0]), g[1], g[2])) return true;
+        }
+        return false;
+    });
 }
 
 /** Vrai si la couleur est produite par ce script : teinte ou couleur de la couche k. */
@@ -168,10 +194,10 @@ titre("Dégradé des superpositions");
 function demanderMode() {
     var saisie = window.prompt(
         "Action ?\n\n" +
-        "1 : extérieur clair. Les objets les plus profonds gardent la couleur de leur couche ; " +
-        "chaque niveau compté depuis l'extérieur reçoit la même part de blanc.\n\n" +
-        "2 : intérieur clair. Le conteneur garde la couleur de la couche, " +
-        "les objets imbriqués s'éclaircissent.\n\n" +
+        "1 : extérieur " + MARQUE + ". Les objets les plus profonds gardent la couleur de leur couche ; " +
+        "chaque niveau compté depuis l'extérieur devient plus " + MARQUE + ".\n\n" +
+        "2 : intérieur " + MARQUE + ". Le conteneur garde la couleur de la couche, " +
+        "les objets imbriqués deviennent plus " + MARQUE + "s.\n\n" +
         "0 : couleurs par défaut. Efface le dégradé ; les couleurs personnalisées sont conservées.",
         "1");
     if (saisie === null || saisie === undefined) {
@@ -189,8 +215,8 @@ function demanderMode() {
 var MODE = demanderMode();
 var EXTERIEUR_CLAIR = MODE === "exterieur";
 console.log("Action : " + {
-    exterieur: "extérieur clair (rang = profondeur max des vues sélectionnées − profondeur)",
-    interieur: "intérieur clair (rang = niveau)",
+    exterieur: "extérieur " + MARQUE + " (rang = profondeur max des vues sélectionnées − profondeur)",
+    interieur: "intérieur " + MARQUE + " (rang = niveau)",
     defaut: "retour aux couleurs par défaut"
 }[MODE]);
 
