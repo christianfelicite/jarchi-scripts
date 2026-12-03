@@ -1,0 +1,166 @@
+/*
+ * Objectif   : dans une vue, sélectionner tous les objets d'un ou plusieurs
+ *              types : par exemple tous les objets métier, ou toutes les
+ *              relations de flux. La sélection obtenue sert ensuite aux
+ *              actions d'Archi (déplacer, recolorer, aligner, supprimer de la
+ *              vue…) ou à un autre script.
+ * Prérequis  : une vue ArchiMate, désignée par un objet sélectionné dans la
+ *              vue ouverte, ou par la vue sélectionnée dans l'arbre du modèle.
+ *              Sans sélection exploitable : la vue de l'éditeur actif.
+ * Effets     : lecture seule. Ouvre la vue si besoin, puis remplace la
+ *              sélection de l'éditeur. Le modèle et les vues ne changent pas.
+ * Choix      : une fenêtre liste les types présents dans la vue, avec leur
+ *              nombre d'occurrences : éléments, puis relations, puis autres
+ *              objets (groupe, note, référence de vue, connexion simple).
+ *              Saisir un ou plusieurs numéros séparés par des virgules ou des
+ *              espaces. Proposé par défaut : les types des objets sélectionnés
+ *              dans la vue au lancement.
+ * Type       : celui du concept ArchiMate, pas la spécialisation. Un concept
+ *              représenté plusieurs fois dans la vue l'est par chacun de ses
+ *              objets : tous sont sélectionnés.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var IDiagramModelEditor = Java.type("com.archimatetool.editor.diagram.IDiagramModelEditor");
+var IDiagramModelComponent = Java.type("com.archimatetool.model.IDiagramModelComponent");
+var IDiagramModelArchimateComponent = Java.type("com.archimatetool.model.IDiagramModelArchimateComponent");
+var IArchimateRelationship = Java.type("com.archimatetool.model.IArchimateRelationship");
+var ArchiLabelProvider = Java.type("com.archimatetool.editor.ui.ArchiLabelProvider");
+var StructuredSelection = Java.type("org.eclipse.jface.viewers.StructuredSelection");
+var ArrayList = Java.type("java.util.ArrayList");
+
+var CATEGORIES = ["Éléments", "Relations", "Autres objets"];
+
+/** Éditeur de diagramme ouvert sur la vue d'identifiant id, ou null. */
+function editeurDeVue(id) {
+    var refs = workbenchwindow.getActivePage().getEditorReferences();
+    for (var i = 0; i < refs.length; i++) {
+        var e = refs[i].getEditor(false);
+        if (e instanceof IDiagramModelEditor && String(e.getModel().getId()) === String(id)) return e;
+    }
+    return null;
+}
+
+/** Éditeur de la vue à traiter : vue de la sélection, sinon éditeur actif. */
+function editeurCible() {
+    var vues = vuesSelectionnees();
+    if (vues.length > 1) arreter("Plusieurs vues sélectionnées. En sélectionner une seule.");
+    if (vues.length === 1) {
+        vues[0].openInUI();
+        var e = editeurDeVue(vues[0].id);
+        if (!e) arreter("Impossible d'ouvrir la vue « " + vues[0].name + " ».");
+        return e;
+    }
+    var actif = workbenchwindow.getActivePage().getActiveEditor();
+    if (actif instanceof IDiagramModelEditor && !actif.getGraphicalViewer().getControl().isDisposed()) return actif;
+    arreter("Aucune vue. Sélectionner une vue dans l'arbre du modèle, ou un objet dans une vue ouverte.");
+}
+
+/** Clé de type et catégorie (index dans CATEGORIES) d'un objet de vue. */
+function typeDe(objet) {
+    if (objet instanceof IDiagramModelArchimateComponent) {
+        var concept = objet.getArchimateConcept();
+        return { classe: concept.eClass(), categorie: concept instanceof IArchimateRelationship ? 1 : 0 };
+    }
+    return { classe: objet.eClass(), categorie: 2 };
+}
+
+/**
+ * Types présents dans la vue, triés par catégorie puis libellé :
+ * [{ cle, libelle, categorie, objets: [objet EMF] }].
+ */
+function typesDeLaVue(vue) {
+    var parCle = {}, types = [];
+    var contenu = vue.eAllContents();
+    while (contenu.hasNext()) {
+        var objet = contenu.next();
+        if (!(objet instanceof IDiagramModelComponent)) continue;
+        var t = typeDe(objet);
+        var cle = String(t.classe.getName());
+        if (!parCle[cle]) {
+            parCle[cle] = {
+                cle: cle,
+                libelle: String(ArchiLabelProvider.INSTANCE.getDefaultName(t.classe)),
+                categorie: t.categorie,
+                objets: []
+            };
+            types.push(parCle[cle]);
+        }
+        parCle[cle].objets.push(objet);
+    }
+    return types.sort(function (a, b) {
+        return a.categorie - b.categorie || a.libelle.localeCompare(b.libelle);
+    });
+}
+
+/** Numéros (base 1) des types des objets sélectionnés dans la vue, pour la saisie par défaut. */
+function numerosParDefaut(types, editeur) {
+    var cles = {};
+    var choisis = editeur.getGraphicalViewer().getSelectedEditParts();
+    for (var i = 0; i < choisis.size(); i++) {
+        var m = choisis.get(i).getModel();
+        if (m instanceof IDiagramModelComponent) cles[String(typeDe(m).classe.getName())] = true;
+    }
+    var numeros = [];
+    types.forEach(function (t, i) { if (cles[t.cle]) numeros.push(i + 1); });
+    return numeros.join(", ");
+}
+
+/** Types choisis par l'utilisateur ; arrêt s'il annule ou saisit un numéro invalide. */
+function demanderTypes(types, defaut) {
+    var lignes = [], categorie = -1;
+    types.forEach(function (t, i) {
+        if (t.categorie !== categorie) {
+            categorie = t.categorie;
+            lignes.push((lignes.length ? "\n" : "") + CATEGORIES[categorie] + " :");
+        }
+        lignes.push("  " + (i + 1) + " : " + t.libelle + " (" + t.objets.length + ")");
+    });
+    var saisie = window.prompt("Types à sélectionner (numéros séparés par des virgules) :\n\n" +
+        lignes.join("\n"), defaut);
+    if (saisie === null || saisie === undefined) {
+        console.log("Annulé. Sélection inchangée.");
+        exit();
+    }
+    var morceaux = String(saisie).split(/[\s,;]+/).filter(function (m) { return m !== ""; });
+    if (morceaux.length === 0) arreter("Aucun type saisi. Sélection inchangée.");
+    var choisis = [], vus = {};
+    morceaux.forEach(function (m) {
+        var n = /^\d+$/.test(m) ? parseInt(m, 10) : NaN;
+        if (!(n >= 1 && n <= types.length)) {
+            arreter("Numéro invalide : « " + m + " ». Saisir des numéros entre 1 et " + types.length + ".");
+        }
+        if (!vus[n]) {
+            vus[n] = true;
+            choisis.push(types[n - 1]);
+        }
+    });
+    return choisis;
+}
+
+var editeur = editeurCible();
+var vue = editeur.getModel();
+var types = typesDeLaVue(vue);
+if (types.length === 0) arreter("La vue « " + vue.getName() + " » est vide.");
+
+var choisis = demanderTypes(types, numerosParDefaut(types, editeur));
+
+var visionneuse = editeur.getGraphicalViewer();
+var registre = visionneuse.getEditPartRegistry();
+var parties = new ArrayList();
+var absents = 0;
+choisis.forEach(function (t) {
+    t.objets.forEach(function (o) {
+        var p = registre.get(o);
+        if (p) parties.add(p); else absents++;
+    });
+});
+
+editeur.getSite().getPage().activate(editeur);
+visionneuse.setSelection(new StructuredSelection(parties));
+if (parties.size() > 0) visionneuse.reveal(parties.get(0));
+
+titre("Sélection par type — vue « " + vue.getName() + " »");
+choisis.forEach(function (t) { console.log("  " + t.libelle + " : " + t.objets.length); });
+console.log(parties.size() + " objet(s) sélectionné(s)." +
+    (absents ? " " + absents + " objet(s) sans représentation dans l'éditeur, ignoré(s)." : ""));
