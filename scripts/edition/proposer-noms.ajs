@@ -48,6 +48,9 @@
  *              donne « Gérer stock », avec une remarque. Relations et vues non
  *              contrôlées.
  */
+// Dossier du script, noté avant tout load() : après un load(), __DIR__ peut
+// désigner le dossier de la bibliothèque chargée.
+var DOSSIER_SCRIPT = String(__DIR__);
 load(__DIR__ + "../lib/commun.js");
 
 // Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
@@ -75,12 +78,32 @@ var FIN_BLOC = "[Fin de la proposition]";
 // Règles : fichier JSON à côté du script, modifiable sans toucher au code.
 var FICHIER_REGLES = "proposer-noms-regles.json";
 
+/**
+ * Chemin du fichier de règles : dossier du script d'abord, puis dossier
+ * edition vu depuis __DIR__ actuel. Arrêt, chemins essayés listés, si absent.
+ */
+function cheminRegles(Files, Paths) {
+    var essais = [DOSSIER_SCRIPT + FICHIER_REGLES, String(__DIR__) + FICHIER_REGLES,
+        String(__DIR__) + "../edition/" + FICHIER_REGLES];
+    var vus = {}, essayes = [];
+    for (var i = 0; i < essais.length; i++) {
+        var chemin = String(Paths.get(essais[i]).toAbsolutePath().normalize());
+        if (vus[chemin]) continue;
+        vus[chemin] = true;
+        essayes.push(chemin);
+        if (Files.isRegularFile(Paths.get(chemin))) return chemin;
+    }
+    arreter("Fichier de règles introuvable. Chemins essayés :\n- " + essayes.join("\n- ") +
+        "\n\nLe fichier " + FICHIER_REGLES + " doit être dans le même dossier que ce script. " +
+        "Aucune modification faite.");
+}
+
 /** Règles lues dans FICHIER_REGLES ; arrêt avec message si absentes ou invalides. */
 function lireRegles() {
-    var chemin = __DIR__ + FICHIER_REGLES;
+    var Files = Java.type("java.nio.file.Files"), Paths = Java.type("java.nio.file.Paths");
+    var chemin = cheminRegles(Files, Paths);
     var texte, regles;
     try {
-        var Files = Java.type("java.nio.file.Files"), Paths = Java.type("java.nio.file.Paths");
         var JString = Java.type("java.lang.String");
         texte = String(new JString(Files.readAllBytes(Paths.get(chemin)), "UTF-8"));
     } catch (e) {
