@@ -16,6 +16,7 @@
  *              se corrige à la main, en reprenant la proposition ou non.
  * Règles     : conventions de nommage en français.
  *              Tous les éléments :
+ *              - pas de caractère invisible (copier-coller) ;
  *              - pas d'espace au début ou à la fin, ni d'espaces répétés ;
  *              - première lettre en majuscule ;
  *              - pas de ponctuation finale (. ; : ,) ;
@@ -251,8 +252,13 @@ function controlerNom(nom, type) {
     var remarques = [];
     if (!nom || nom.trim() === "") return { proposition: nom, remarques: ["Nom vide : nommer l'élément."] };
 
-    var p = nom.replace(/\s+/g, " ").trim();
-    if (p !== nom) remarques.push("Espaces en trop (début, fin ou répétés).");
+    // Caractères invisibles (copier-coller depuis Word, un PDF, le web) : ils
+    // empêchent de reconnaître les mots.
+    var p = nom.replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, "");
+    if (p !== nom) remarques.push("Caractère invisible à retirer (copier-coller) : retaper le nom.");
+    var espaces = p.replace(/\s+/g, " ").trim();
+    if (espaces !== p) remarques.push("Espaces en trop (début, fin ou répétés).");
+    p = espaces;
 
     var sansPrefixe = p.replace(PREFIXES_TYPE, "");
     if (sansPrefixe !== p) {
