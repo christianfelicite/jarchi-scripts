@@ -34,11 +34,11 @@
  *              seulement.
  *              Services, éléments de motivation, lots de travail, regroupements
  *              et jonctions : règles communes seulement (jonctions exclues).
- * Fichier    : proposer-noms-regles.json, à côté du script. Il fixe les types
+ * Fichier    : proposer-noms-regles.js, à côté du script. Il fixe les types
  *              de chaque famille, les préfixes de type, les noms d'action et
  *              leur verbe, les terminaisons régulières, les faux verbes et les
- *              petits mots. Mode d'emploi dans sa clé « _aide ». Fichier
- *              absent, mal formé ou incomplet : arrêt avant toute
+ *              petits mots. Mode d'emploi en tête du fichier. Fichier
+ *              absent, mal écrit ou incomplet : arrêt avant toute
  *              modification, avec le motif. Le fichier fait partie du dossier
  *              scripts : le mettre à jour écrase les règles modifiées, à
  *              reporter.
@@ -49,7 +49,7 @@
  *              contrôlées.
  */
 // Dossier du script, noté avant tout load() : après un load(), __DIR__ peut
-// désigner le dossier de la bibliothèque chargée.
+// désigner le dossier du fichier chargé.
 var DOSSIER_SCRIPT = String(__DIR__);
 load(__DIR__ + "../lib/commun.js");
 
@@ -75,57 +75,24 @@ load(__DIR__ + "../lib/commun.js");
 var DEBUT_BLOC = "[Proposition de nom]";
 var FIN_BLOC = "[Fin de la proposition]";
 
-// Règles : fichier JSON à côté du script, modifiable sans toucher au code.
-var FICHIER_REGLES = "proposer-noms-regles.json";
+// Règles : fichier à côté du script, modifiable sans toucher au code. Chargé
+// par load(), comme la bibliothèque, depuis le dossier noté au lancement.
+var FICHIER_REGLES = "proposer-noms-regles.js";
 
-/**
- * Chemin du fichier de règles : dossier du script d'abord, puis dossier
- * edition vu depuis __DIR__ actuel. Arrêt, chemins essayés listés, si absent.
- */
-function cheminRegles(Files, Paths) {
-    var essais = [DOSSIER_SCRIPT + FICHIER_REGLES, String(__DIR__) + FICHIER_REGLES,
-        String(__DIR__) + "../edition/" + FICHIER_REGLES];
-    var vus = {}, essayes = [];
-    for (var i = 0; i < essais.length; i++) {
-        var chemin = String(Paths.get(essais[i]).toAbsolutePath().normalize());
-        if (vus[chemin]) continue;
-        vus[chemin] = true;
-        essayes.push(chemin);
-        if (Files.isRegularFile(Paths.get(chemin))) return chemin;
-    }
-    arreter("Fichier de règles introuvable. Chemins essayés :\n- " + essayes.join("\n- ") +
-        "\n\nLe fichier " + FICHIER_REGLES + " doit être dans le même dossier que ce script. " +
-        "Aucune modification faite.");
-}
-
-/** Règles lues dans FICHIER_REGLES ; arrêt avec message si absentes ou invalides. */
+/** Règles du fichier FICHIER_REGLES ; arrêt avec message si absentes ou invalides. */
 function lireRegles() {
-    var Files = Java.type("java.nio.file.Files"), Paths = Java.type("java.nio.file.Paths");
-    var chemin = cheminRegles(Files, Paths);
-    var texte, regles;
+    var chemin = DOSSIER_SCRIPT + FICHIER_REGLES;
     try {
-        var JString = Java.type("java.lang.String");
-        texte = String(new JString(Files.readAllBytes(Paths.get(chemin)), "UTF-8"));
+        load(chemin);
     } catch (e) {
-        arreter("Fichier de règles illisible : " + chemin + "\n" + e + "\n\nAucune modification faite.");
+        arreter("Fichier de règles illisible ou mal écrit : " + chemin + "\n" + e +
+            "\n\nVérifier guillemets, virgules et crochets, ou reprendre le fichier du dépôt. " +
+            "Aucune modification faite.");
     }
-    texte = texte.replace(/^\uFEFF/, "");
-    var reprendre = "Reprendre le fichier du dépôt (dossier scripts/edition) si besoin. Aucune modification faite.";
-    if (texte.replace(/\s+/g, "") === "") {
-        arreter("Fichier de règles vide : " + chemin + "\n\n" + reprendre);
-    }
-    try {
-        regles = JSON.parse(texte);
-    } catch (e) {
-        // Fin du texte lu : montre un fichier tronqué ou une accolade manquante.
-        var fin = texte.replace(/\s+$/, "");
-        arreter("Fichier de règles mal formé (JSON) : " + chemin + "\n" + e + "\n\n" +
-            texte.length + " caractère(s) lu(s) ; fin du fichier : « …" +
-            fin.substring(Math.max(0, fin.length - 60)).replace(/\s+/g, " ") + " »\n" +
-            "Le fichier doit finir par « } ». Vérifier guillemets, virgules et crochets. " + reprendre);
-    }
+    var regles = typeof REGLES_PROPOSER_NOMS === "undefined" ? undefined : REGLES_PROPOSER_NOMS;
     if (!regles || typeof regles !== "object" || Array.isArray(regles)) {
-        arreter("Fichier de règles mal formé : " + chemin + "\nTable { … } attendue.\n\n" + reprendre);
+        arreter("Fichier de règles sans table REGLES_PROPOSER_NOMS : " + chemin +
+            "\n\nReprendre le fichier du dépôt. Aucune modification faite.");
     }
     var listes = ["comportement", "evenement", "capacite", "structure", "prefixes_type",
         "qualificatifs_type", "terminaisons", "non_verbes", "mots_outils"];

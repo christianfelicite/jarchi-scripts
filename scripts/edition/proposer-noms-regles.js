@@ -1,28 +1,32 @@
-{
-  "_aide": [
-    "Règles de proposer-noms.ajs. Fichier JSON : guillemets doubles, virgule entre deux entrées, pas de virgule après la dernière.",
-    "comportement : types dont le nom commence par un verbe à l'infinitif (« Gérer les commandes »).",
-    "evenement : types dont le nom est un état atteint (« Commande reçue »).",
-    "capacite : types dont le nom est un groupe nominal ; un verbe de noms_action en tête reçoit une proposition.",
-    "structure : types dont le nom est un groupe nominal ; remarque seulement.",
-    "Type absent des quatre listes : règles communes seulement. Types : ceux de jArchi (business-process, capability…).",
-    "prefixes_type, qualificatifs_type : « Processus : X », « Composant applicatif - X » perdent leur préfixe.",
-    "noms_action : nom d'action → verbe, en minuscules. Prioritaire sur terminaisons. Sens inverse pour les capacités : la première entrée d'un verbe l'emporte.",
-    "terminaisons : nom d'action → verbe par terminaison, mots de plus de 6 lettres, dans l'ordre.",
-    "non_verbes : mots qui ressemblent à un infinitif ou à un nom d'action sans en être.",
-    "mots_outils : petits mots laissés en minuscules quand un nom tout en majuscules est corrigé."
-  ],
+/*
+ * Règles de edition/proposer-noms.ajs, chargées par ce script. Pas un script
+ * à lancer. Modifiable sans toucher au script :
+ * - texte entre guillemets doubles, virgule entre deux entrées ;
+ * - types : ceux de jArchi (business-process, capability…) ;
+ * - erreur de syntaxe : le script s'arrête et donne la ligne fautive.
+ * Ce fichier fait partie du dossier scripts : le mettre à jour écrase les
+ * règles modifiées, à reporter.
+ */
+var REGLES_PROPOSER_NOMS = {
+  // Types dont le nom commence par un verbe à l'infinitif (« Gérer les commandes »).
   "comportement": [
     "business-process", "business-function", "business-interaction", "application-process",
     "application-function", "application-interaction", "technology-process",
     "technology-function", "technology-interaction", "value-stream"
   ],
+
+  // Types dont le nom est un état atteint, nom + participe passé (« Commande reçue »).
   "evenement": [
     "business-event", "application-event", "technology-event", "implementation-event"
   ],
+
+  // Types dont le nom est un groupe nominal ; un verbe de noms_action en tête reçoit une proposition.
   "capacite": [
     "capability"
   ],
+
+  // Types dont le nom est un groupe nominal ; remarque seulement.
+  // Type absent des quatre listes : règles communes seulement.
   "structure": [
     "business-actor", "business-role", "business-collaboration", "business-interface",
     "business-object", "contract", "representation", "product", "application-component",
@@ -31,14 +35,21 @@
     "communication-network", "artifact", "equipment", "facility", "distribution-network",
     "material", "location", "stakeholder", "resource", "deliverable", "plateau"
   ],
+
+  // Préfixes de type retirés du nom : « Processus : X », « Composant applicatif - X ».
   "prefixes_type": [
     "processus", "fonction", "interaction", "service", "événement", "evenement", "acteur",
     "rôle", "role", "objet", "composant", "application", "interface", "donnée", "donnee",
     "capacité", "capacite", "nœud", "noeud", "équipement", "equipement", "artefact", "livrable"
   ],
+
+  // Mots qui peuvent suivre un préfixe de type (« Composant applicatif »).
   "qualificatifs_type": [
     "métier", "applicatif", "applicative", "technique", "technologique", "de données"
   ],
+
+  // Nom d'action → verbe, en minuscules. Prioritaire sur les terminaisons.
+  // Sens inverse pour les capacités : la première entrée d'un verbe l'emporte.
   "noms_action": {
     "gestion": "gérer",
     "saisie": "saisir",
@@ -128,6 +139,8 @@
     "mise en œuvre": "mettre en œuvre",
     "prise en charge": "prendre en charge"
   },
+
+  // Nom d'action → verbe par terminaison, mots de plus de 6 lettres, dans l'ordre.
   "terminaisons": [
     ["ification", "ifier"],
     ["isation", "iser"],
@@ -135,6 +148,8 @@
     ["ement", "er"],
     ["age", "er"]
   ],
+
+  // Mots qui ressemblent à un infinitif ou à un nom d'action sans en être.
   "non_verbes": [
     "message", "événement", "équipement", "département", "logement", "village", "image", "page",
     "étage", "garage", "stage", "visage", "langage", "personnage", "dossier", "fichier",
@@ -163,8 +178,10 @@
     "septembre", "sucre", "ocre", "cercle", "socle", "article", "véhicule", "contre", "entre",
     "autre", "notre", "votre", "outre", "quatre", "vitre"
   ],
+
+  // Petits mots laissés en minuscules quand un nom tout en majuscules est corrigé.
   "mots_outils": [
     "à", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "ou", "par",
     "pour", "sur", "un", "une", "avec", "dans", "sans", "vers"
   ]
-}
+};
