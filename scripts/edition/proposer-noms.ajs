@@ -42,8 +42,20 @@
  *              petits mots. Mode d'emploi en tête du fichier. Fichier
  *              absent, mal écrit ou incomplet : arrêt avant toute
  *              modification, avec le motif. Le fichier fait partie du dossier
- *              scripts : le mettre à jour écrase les règles modifiées, à
- *              reporter.
+ *              scripts : le mettre à jour écrase les règles modifiées.
+ * Modèle     : règles propres au modèle, partagées avec lui : propriétés
+ *              d'une vue nommée « Règles de nommage » (onglet Propriétés),
+ *              ajoutées à celles du fichier. Clé = nom de règle du fichier
+ *              (comportement, noms_action…), une valeur par propriété ou
+ *              plusieurs séparées par « ; ». noms_action et terminaisons :
+ *              « nom = verbe ». Clé « retirer comportement » (etc.) : entrées
+ *              du fichier à ignorer. Un nom d'action du modèle remplace celui
+ *              du fichier ; une terminaison du modèle passe avant. Clé ou
+ *              valeur invalide : arrêt avant toute modification. La vue
+ *              n'est que lue. Sa place : le dossier « Paramètres » des vues
+ *              (DOSSIER_PARAMETRES de lib/commun.js), commun aux vues de
+ *              paramètres des scripts ; ailleurs, elle est lue quand même et
+ *              signalée dans la console.
  * Limites    : l'infinitif et les noms d'action sont reconnus par leur
  *              terminaison et par la table du fichier de règles : un mot rare
  *              peut être mal reconnu. Article ajouté au jugé : « Gestion de stock »
@@ -71,7 +83,10 @@ load(__DIR__ + "../lib/commun.js");
     exigerModele: typeof exigerModele,
     titre: typeof titre,
     lire: typeof lire,
-    arreter: typeof arreter
+    arreter: typeof arreter,
+    proprietesDe: typeof proprietesDe,
+    dossierParent: typeof dossierParent,
+    estDansSousDossierRacine: typeof estDansSousDossierRacine
 });
 
 var DEBUT_BLOC = "[Proposition de nom]";
@@ -80,27 +95,38 @@ var FIN_BLOC = "[Fin de la proposition]";
 // Règles : fichier à côté du script, modifiable sans toucher au code. Chargé
 // par load(), comme la bibliothèque, depuis le dossier noté au lancement.
 var FICHIER_REGLES = "proposer-noms-regles.js";
+// Règles du modèle : propriétés des vues de ce nom (casse et espaces autour
+// ignorés), ajoutées à celles du dépôt. Partagées avec le modèle.
+var NOM_VUE_REGLES = "Règles de nommage";
+var LISTES_REGLES = ["comportement", "evenement", "capacite", "structure", "prefixes_type",
+    "qualificatifs_type", "terminaisons", "non_verbes", "mots_outils"];
 
-/** Règles du fichier FICHIER_REGLES ; arrêt avec message si absentes ou invalides. */
-function lireRegles() {
-    var chemin = DOSSIER_SCRIPT + FICHIER_REGLES;
+/** Charge le fichier de règles du dépôt par load() et rend sa table. */
+function chargerTable(chemin) {
+    var variable = "REGLES_PROPOSER_NOMS";
     try {
         load(chemin);
     } catch (e) {
         arreter("Fichier de règles illisible ou mal écrit : " + chemin + "\n" + e +
-            "\n\nVérifier guillemets, virgules et crochets, ou reprendre le fichier du dépôt. " +
-            "Aucune modification faite.");
+            "\n\nVérifier guillemets, virgules et crochets. Aucune modification faite.");
     }
-    var regles = typeof REGLES_PROPOSER_NOMS === "undefined" ? undefined : REGLES_PROPOSER_NOMS;
-    if (!regles || typeof regles !== "object" || Array.isArray(regles)) {
-        arreter("Fichier de règles sans table REGLES_PROPOSER_NOMS : " + chemin +
-            "\n\nReprendre le fichier du dépôt. Aucune modification faite.");
+    var table = typeof REGLES_PROPOSER_NOMS === "undefined" ? undefined : REGLES_PROPOSER_NOMS;
+    if (!table || typeof table !== "object" || Array.isArray(table)) {
+        arreter("Fichier de règles sans table " + variable + " : " + chemin +
+            "\n\nLe fichier doit commencer par « var " + variable + " = { ». Aucune modification faite.");
     }
-    var listes = ["comportement", "evenement", "capacite", "structure", "prefixes_type",
-        "qualificatifs_type", "terminaisons", "non_verbes", "mots_outils"];
-    var erreurs = listes.filter(function (c) { return !Array.isArray(regles[c]); })
+    return table;
+}
+
+function estTable(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Erreurs de forme des règles du dépôt : toutes les clés exigées. */
+function erreursRegles(regles) {
+    var erreurs = LISTES_REGLES.filter(function (c) { return !Array.isArray(regles[c]); })
         .map(function (c) { return "« " + c + " » : liste [ … ] attendue"; });
-    if (!regles.noms_action || typeof regles.noms_action !== "object" || Array.isArray(regles.noms_action)) {
+    if (!estTable(regles.noms_action)) {
         erreurs.push("« noms_action » : table { \"nom\": \"verbe\" } attendue");
     }
     if (Array.isArray(regles.terminaisons) && regles.terminaisons.some(function (t) {
@@ -108,11 +134,119 @@ function lireRegles() {
     })) {
         erreurs.push("« terminaisons » : paires [\"terminaison du nom\", \"terminaison du verbe\"] attendues");
     }
+    return erreurs;
+}
+
+/** Clé de comparaison d'une entrée : le mot, ou la terminaison du nom pour une paire. */
+function cleEntree(entree) {
+    return String(Array.isArray(entree) ? entree[0] : entree).toLowerCase();
+}
+
+/** Règles du dépôt complétées par celles du modèle : retraits, puis ajouts. */
+function fusionnerRegles(depot, modele) {
+    var regles = {};
+    var retirer = modele.retirer || {};
+    LISTES_REGLES.forEach(function (c) {
+        var retirees = {};
+        (retirer[c] || []).forEach(function (e) { retirees[cleEntree(e)] = true; });
+        var ajouts = modele[c] || [];
+        var vus = {};
+        ajouts.forEach(function (e) { vus[cleEntree(e)] = true; });
+        var gardees = depot[c].filter(function (e) {
+            return !retirees[cleEntree(e)] && !vus[cleEntree(e)];
+        });
+        // Terminaisons du modèle en tête : elles passent avant celles du dépôt.
+        regles[c] = c === "terminaisons" ? ajouts.concat(gardees) : gardees.concat(ajouts);
+    });
+    regles.noms_action = {};
+    var nomsRetires = {};
+    (retirer.noms_action || []).forEach(function (n) { nomsRetires[String(n).toLowerCase()] = true; });
+    Object.keys(depot.noms_action).forEach(function (n) {
+        if (!nomsRetires[n.toLowerCase()]) regles.noms_action[n] = depot.noms_action[n];
+    });
+    Object.keys(modele.noms_action || {}).forEach(function (n) { regles.noms_action[n] = modele.noms_action[n]; });
+    return regles;
+}
+
+/** Paire « a = b » (ou « a → b ») : [a, b], null si mal formée. */
+function paire(valeur) {
+    var m = /^(.+?)\s*(?:=|→|->)\s*(.+)$/.exec(valeur);
+    return m ? [m[1].trim(), m[2].trim()] : null;
+}
+
+/**
+ * Règles lues dans les propriétés des vues NOM_VUE_REGLES du modèle, sous la
+ * forme de la table du dépôt (clés facultatives, « retirer » compris).
+ * Valeurs séparées par « ; » ou propriétés répétées. Erreurs dans erreurs.
+ */
+function reglesDesVues(vues, erreurs) {
+    var regles = { retirer: {} };
+    function ajouter(table, cle, valeur) { (table[cle] = table[cle] || []).push(valeur); }
+    vues.forEach(function (vue) {
+        proprietesDe(vue).forEach(function (p) {
+            var cle = p[0].trim().toLowerCase().replace(/\s+/g, " ");
+            var retrait = /^retirer[ ._-]+(.+)$/.exec(cle);
+            var cible = retrait ? retrait[1].replace(/ /g, "_") : cle.replace(/ /g, "_");
+            var ou = "vue « " + vue.name + " », propriété « " + p[0] + " »";
+            if (LISTES_REGLES.indexOf(cible) < 0 && cible !== "noms_action") {
+                erreurs.push(ou + " : clé inconnue (attendu : " + LISTES_REGLES.concat("noms_action").join(", ") +
+                    ", ou « retirer » suivi de l'une d'elles)");
+                return;
+            }
+            p[1].split(";").map(function (v) { return v.trim(); }).filter(function (v) { return v !== ""; })
+                .forEach(function (v) {
+                    var deuxParts = !retrait && (cible === "noms_action" || cible === "terminaisons");
+                    var valeur = deuxParts ? paire(v) : v;
+                    if (!valeur) {
+                        erreurs.push(ou + " : « " + v + " » : « nom = verbe » attendu");
+                        return;
+                    }
+                    if (retrait) ajouter(regles.retirer, cible, valeur);
+                    else if (cible === "noms_action") (regles.noms_action = regles.noms_action || {})[valeur[0]] = valeur[1];
+                    else ajouter(regles, cible, valeur);
+                });
+        });
+    });
+    return regles;
+}
+
+var SOURCES_REGLES = []; // règles lues, affichées après console.clear()
+
+/** Règles du dépôt, complétées par celles des vues « Règles de nommage » du modèle. */
+function lireRegles() {
+    var chemin = DOSSIER_SCRIPT + FICHIER_REGLES;
+    var depot = chargerTable(chemin);
+    var erreurs = erreursRegles(depot);
     if (erreurs.length > 0) {
         arreter("Fichier de règles incomplet : " + chemin + "\n- " + erreurs.join("\n- ") +
-            "\n\nAucune modification faite.");
+            "\n\nReprendre le fichier du dépôt. Aucune modification faite.");
     }
-    return regles;
+    SOURCES_REGLES = ["Règles : " + chemin];
+    var cible = NOM_VUE_REGLES.toLowerCase();
+    var vues = [];
+    $("view").each(function (v) {
+        if (String(v.name || "").trim().toLowerCase() === cible) vues.push(v);
+    });
+    if (vues.length === 0) {
+        SOURCES_REGLES.push("Pas de vue « " + NOM_VUE_REGLES + " » : règles du dépôt seules.");
+        return depot;
+    }
+    var erreursVues = [];
+    var duModele = reglesDesVues(vues, erreursVues);
+    if (erreursVues.length > 0) {
+        arreter("Règles du modèle mal écrites :\n- " + erreursVues.join("\n- ") +
+            "\n\nCorriger les propriétés de la vue. Aucune modification faite.");
+    }
+    SOURCES_REGLES.push("Règles du modèle : vue(s) « " + NOM_VUE_REGLES + " » (" + vues.length + ").");
+    // Lue où qu'elle soit, mais signalée hors du dossier des paramètres : c'est
+    // le dossier à laisser hors des exports partiels.
+    vues.forEach(function (v) {
+        if (estDansSousDossierRacine(v, DOSSIER_PARAMETRES)) return;
+        var d = dossierParent(v);
+        SOURCES_REGLES.push("À ranger : vue « " + v.name + " » dans le dossier « " + (d ? d.name : "?") +
+            " », à déplacer dans Vues > « " + DOSSIER_PARAMETRES + " ».");
+    });
+    return fusionnerRegles(depot, duModele);
 }
 
 function echapper(s) {
@@ -371,6 +505,8 @@ function elementsVises() {
 exigerModele();
 console.clear();
 titre("Formulation des noms");
+SOURCES_REGLES.forEach(function (l) { console.log(l); });
+console.log("");
 
 var elements = elementsVises();
 if (elements.length === 0) {

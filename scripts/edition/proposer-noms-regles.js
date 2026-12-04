@@ -5,7 +5,17 @@
  * - types : ceux de jArchi (business-process, capability…) ;
  * - erreur de syntaxe : le script s'arrête et donne la ligne fautive.
  * Ce fichier fait partie du dossier scripts : le mettre à jour écrase les
- * règles modifiées, à reporter.
+ * règles modifiées ici.
+ *
+ * Règles propres à un modèle, partagées avec lui et conservées lors des
+ * mises à jour : propriétés d'une vue nommée « Règles de nommage » dans ce
+ * modèle (onglet Propriétés). Elles s'ajoutent à celles d'ici. Exemple :
+ *
+ *   comportement           business-service
+ *   noms_action            onboarding = intégrer ; recette = recetter
+ *   non_verbes             fichier
+ *   retirer comportement   value-stream
+ *   retirer noms_action    test
  */
 var REGLES_PROPOSER_NOMS = {
   // Types dont le nom commence par un verbe à l'infinitif (« Gérer les commandes »).
