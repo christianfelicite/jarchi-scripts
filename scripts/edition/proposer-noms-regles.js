@@ -7,18 +7,15 @@
  * Ce fichier fait partie du dossier scripts : le mettre à jour écrase les
  * règles modifiées ici.
  *
- * Règles personnelles, conservées d'une mise à jour à l'autre : fichier
- * <dossier personnel>/jarchi-scripts/proposer-noms-regles.js, hors du dépôt
- * (Windows : C:\Users\<nom>\jarchi-scripts\proposer-noms-regles.js).
- * Toutes les clés sont facultatives ; leurs entrées s'ajoutent à celles
- * d'ici. « retirer » liste les entrées d'ici à ignorer. Exemple :
+ * Règles propres à un modèle, partagées avec lui et conservées lors des
+ * mises à jour : propriétés d'une vue nommée « Règles de nommage » dans ce
+ * modèle (onglet Propriétés). Elles s'ajoutent à celles d'ici. Exemple :
  *
- *   var REGLES_PROPOSER_NOMS_PERSO = {
- *     "comportement": ["business-service"],
- *     "noms_action": { "onboarding": "intégrer" },
- *     "non_verbes": ["fichier"],
- *     "retirer": { "comportement": ["value-stream"], "noms_action": ["test"] }
- *   };
+ *   comportement           business-service
+ *   noms_action            onboarding = intégrer ; recette = recetter
+ *   non_verbes             fichier
+ *   retirer comportement   value-stream
+ *   retirer noms_action    test
  */
 var REGLES_PROPOSER_NOMS = {
   // Types dont le nom commence par un verbe à l'infinitif (« Gérer les commandes »).
