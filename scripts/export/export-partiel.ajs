@@ -121,12 +121,6 @@ function inventaire(mdl) {
   return arbre;
 }
 
-function dossierParent(o) {
-  const p = $(o).parent();
-  if (p.size() === 0) return null;
-  const d = p.first();
-  return d && d.type === "folder" ? d : null;
-}
 
 // 2. Marquage. Chaque valeur de PROP_EXPORT est découpée sur SEPARATEUR.
 // Clé de comparaison : nom normalisé, insensible à la casse.

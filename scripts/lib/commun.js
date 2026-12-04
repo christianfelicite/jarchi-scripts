@@ -111,6 +111,21 @@ function ecrirePreference(script, cle, valeur) {
     }
 }
 
+/** Dossier qui contient l'objet (concept, vue ou dossier), null s'il n'est pas dans un dossier. */
+function dossierParent(o) {
+    var p = $(o).parent();
+    if (p.size() === 0) return null;
+    var d = p.first();
+    return d && d.type === "folder" ? d : null;
+}
+
+/** Dossier racine (Métier, Vues…) qui contient l'objet, null s'il n'est dans aucun. */
+function dossierRacine(o) {
+    var d = dossierParent(o);
+    while (d && dossierParent(d)) d = dossierParent(d);
+    return d;
+}
+
 /** Nom de fichier sûr, dérivé d'un libellé. */
 function nomDeFichier(libelle, extension) {
     return String(libelle).replace(/[\\\/:*?"<>|]/g, "_") + "." + extension;
