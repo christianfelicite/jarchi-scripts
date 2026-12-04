@@ -12,17 +12,24 @@
  *              d'origine (voir Mémoire), à défaut la couleur de base de sa
  *              couche (voir Nuancier). C'est ce qui permet de changer de sens.
  *              Écrit aussi les propriétés PROP_ORIGINE et PROP_BASES des vues.
- *              Crée la vue nuancier si elle n'existe pas.
- * Nuancier   : la vue nommée NOM_NUANCIER fixe la couleur de base de chaque
- *              couche : la couleur de remplissage du premier élément de la
- *              couche posé sur cette vue. Couche absente du nuancier, ou
- *              élément sans couleur : couleur par défaut d'Archi (COULEURS,
- *              lib). Si la vue n'existe pas, le script la crée, avec un élément
- *              par couche à la couleur par défaut ; changer ensuite la couleur
- *              de remplissage de ces éléments, puis relancer. Le nuancier n'est
- *              jamais teint, même sélectionné. Deux éléments d'une même couche
- *              de couleurs différentes : le premier l'emporte, signalé dans la
- *              console.
+ *              Crée la vue NOM_NUANCIER si aucun nuancier n'existe.
+ * Nuancier   : toute vue dont le nom commence par PREFIXE_NUANCIER (casse
+ *              indifférente) est un nuancier. Le nuancier retenu fixe la
+ *              couleur de base de chaque couche : la couleur de remplissage du
+ *              premier élément de la couche posé sur cette vue. Couche absente
+ *              du nuancier, ou élément sans couleur : couleur par défaut
+ *              d'Archi (COULEURS, lib). Un nuancier n'est jamais teint, même
+ *              sélectionné. Deux éléments d'une même couche de couleurs
+ *              différentes : le premier l'emporte, signalé dans la console.
+ * Choix      : demandé au lancement, après l'action, s'il existe plusieurs
+ *              nuanciers : liste triée par nom, NOM_NUANCIER proposé par
+ *              défaut. Un seul nuancier : retenu sans question. Aucun : le
+ *              script crée NOM_NUANCIER, avec un élément par couche à la
+ *              couleur par défaut ; changer ensuite la couleur de remplissage
+ *              de ces éléments, puis relancer. Pour une autre palette, dupliquer
+ *              un nuancier et renommer la copie (« Nuancier pastel »…). Retour
+ *              aux couleurs par défaut : aucun choix demandé, les teintes sont
+ *              reconnues grâce à PROP_BASES.
  * Bases      : la propriété PROP_BASES de la vue note, après un dégradé, les
  *              couleurs de base du nuancier qui diffèrent des couleurs par
  *              défaut, une valeur « couche=couleur ». Elle permet de
@@ -117,7 +124,8 @@ var PROP_NIVEAU = "niveau_degrade"; // propriété de l'élément qui fixe son n
 var VALEUR_EXCLU = "exclu";         // valeur de PROP_NIVEAU qui exclut l'objet du dégradé
 var PROP_ORIGINE = "couleur_origine_degrade"; // propriété de la vue qui note les couleurs remplacées
 var PROP_BASES = "base_degrade";              // propriété de la vue qui note les couleurs de base utilisées
-var NOM_NUANCIER = "Nuancier dégradé";        // nom de la vue qui fixe les couleurs de base
+var PREFIXE_NUANCIER = "Nuancier";            // début du nom des vues nuancier
+var NOM_NUANCIER = "Nuancier dégradé";        // nuancier créé s'il n'en existe aucun, proposé par défaut
 // Élément créé dans le nuancier pour chaque couche : [type, libellé].
 var ELEMENTS_NUANCIER = {
     strategie: ["capability", "Stratégie"],
@@ -283,11 +291,38 @@ function valeursCouleurs(m) {
     return Object.keys(m).sort().map(function (cle) { return cle + "=" + m[cle]; });
 }
 
-/** Vues ArchiMate du modèle nommées NOM_NUANCIER. */
+/** Vrai si la vue est un nuancier : son nom commence par PREFIXE_NUANCIER. */
+function estNuancier(v) {
+    return String(v.name).trim().toLowerCase().indexOf(PREFIXE_NUANCIER.toLowerCase()) === 0;
+}
+
+/** Vues nuancier du modèle, triées par nom. */
 function vuesNuancier() {
-    return $(model).find("archimate-diagram-model").filter(function (v) {
-        return String(v.name).trim() === NOM_NUANCIER;
+    var l = [];
+    $(model).find("archimate-diagram-model").each(function (v) { if (estNuancier(v)) l.push(v); });
+    return l.sort(function (a, b) {
+        var x = String(a.name).trim(), y = String(b.name).trim();
+        return x < y ? -1 : x > y ? 1 : 0;
     });
+}
+
+/** Nuancier choisi parmi plusieurs ; arrêt si l'utilisateur annule ou saisit un numéro invalide. */
+function choisirNuancier(liste) {
+    var defaut = 1;
+    liste.forEach(function (v, i) { if (String(v.name).trim() === NOM_NUANCIER) defaut = i + 1; });
+    var saisie = window.prompt("Nuancier ?\n\n" + liste.map(function (v, i) {
+        return (i + 1) + " : " + String(v.name).trim();
+    }).join("\n"), String(defaut));
+    if (saisie === null || saisie === undefined) {
+        console.log("Annulé. Aucune modification.");
+        exit();
+    }
+    var t = String(saisie).trim();
+    if (!/^\d+$/.test(t) || parseInt(t, 10) < 1 || parseInt(t, 10) > liste.length) {
+        console.error("Choix invalide : « " + t + " ». Saisir un numéro de 1 à " + liste.length + ".");
+        exit();
+    }
+    return liste[parseInt(t, 10) - 1];
 }
 
 /**
@@ -332,7 +367,7 @@ function creerNuancier() {
     return vue;
 }
 
-// 1. Sélection, nuancier et sens du dégradé.
+// 1. Sélection, sens du dégradé et nuancier.
 var vues = vuesSelectionnees();
 if (vues.length === 0) {
     console.error("Aucune vue sélectionnée. Sélectionner une vue dans l'arbre, ou un objet dans une vue.");
@@ -341,23 +376,15 @@ if (vues.length === 0) {
 console.clear();
 titre("Dégradé des superpositions");
 
-var nbSelection = vues.length;
-vues = vues.filter(function (v) { return String(v.name).trim() !== NOM_NUANCIER; });
-if (vues.length < nbSelection) console.log("La vue « " + NOM_NUANCIER + " » est le nuancier : elle n'est pas teinte.");
+vues = vues.filter(function (v) {
+    if (!estNuancier(v)) return true;
+    console.log("La vue « " + v.name + " » est un nuancier : elle n'est pas teinte.");
+    return false;
+});
 if (vues.length === 0) {
-    console.error("Aucune vue à traiter. Sélectionner une vue autre que le nuancier.");
+    console.error("Aucune vue à traiter. Sélectionner une vue qui n'est pas un nuancier.");
     exit();
 }
-
-var nuanciers = vuesNuancier();
-var NUANCIER = nuanciers.size() > 0 ? nuanciers.first() : null;
-if (nuanciers.size() > 1) console.error(nuanciers.size() + " vues « " + NOM_NUANCIER + " » : la première est retenue.");
-var BASES = lireNuancier(NUANCIER);
-console.log(NUANCIER ? "Nuancier : vue « " + NOM_NUANCIER + " »."
-    : "Nuancier : vue « " + NOM_NUANCIER + " » absente, créée avec les couleurs par défaut.");
-Object.keys(BASES).forEach(function (k) {
-    if (BASES[k] !== defautCouche(k)) console.log("  Base " + k + " : " + BASES[k] + " (défaut " + defautCouche(k) + ")");
-});
 
 /** Mode saisi : "profond", "interieur" ou "defaut" ; arrêt si l'utilisateur annule. */
 function demanderMode() {
@@ -387,6 +414,17 @@ console.log("Action : " + {
     interieur: "intérieur vif (rang = niveau)",
     defaut: "retour aux couleurs par défaut"
 }[MODE]);
+
+var nuanciers = vuesNuancier();
+var A_CREER = nuanciers.length === 0;
+var NUANCIER = MODE === "defaut" || A_CREER ? null
+    : nuanciers.length === 1 ? nuanciers[0] : choisirNuancier(nuanciers);
+var BASES = lireNuancier(NUANCIER);
+if (A_CREER) console.log("Nuancier : aucun ; « " + NOM_NUANCIER + " » sera créé avec les couleurs par défaut.");
+else if (NUANCIER) console.log("Nuancier : « " + NUANCIER.name + " ».");
+Object.keys(BASES).forEach(function (k) {
+    if (BASES[k] !== defautCouche(k)) console.log("  Base " + k + " : " + BASES[k] + " (défaut " + defautCouche(k) + ")");
+});
 
 // 2. Inventaire des objets en couche, avec leur niveau.
 var noeuds = [], invalides = [];
@@ -542,21 +580,21 @@ var aEcrire = vues.map(function (v) { return memoires[v.id]; }).filter(function 
 var nbNotees = 0;
 vues.forEach(function (v) { nbNotees += Object.keys(memoires[v.id].apres).length; });
 
-if (plan.length === 0 && aEcrire.length === 0 && NUANCIER) {
+if (plan.length === 0 && aEcrire.length === 0 && !A_CREER) {
     console.log("Aucune couleur à changer.");
     exit();
 }
 
 // 4. Application, après confirmation.
-if (!window.confirm((NUANCIER ? "" : "Vue « " + NOM_NUANCIER + " » absente : elle sera créée avec les " +
-        "couleurs par défaut.\n\n") +
+if (!window.confirm((A_CREER ? "Aucun nuancier : la vue « " + NOM_NUANCIER + " » sera créée avec les " +
+        "couleurs par défaut.\n\n" : "") +
         plan.length + " objet(s) à recolorer dans " + vues.length + " vue(s).\n" +
         nbNotees + " couleur(s) d'origine notée(s) après l'opération (propriétés " + PROP_ORIGINE +
         " et " + PROP_BASES + " de " + aEcrire.length + " vue(s) mises à jour).\n\nAppliquer ?")) {
     console.log("Annulé. Aucune modification.");
     exit();
 }
-if (!NUANCIER) {
+if (A_CREER) {
     creerNuancier();
     console.log("Vue « " + NOM_NUANCIER + " » créée : changer la couleur de remplissage de ses éléments, puis relancer.");
 }
