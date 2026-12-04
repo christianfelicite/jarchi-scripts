@@ -13,7 +13,7 @@
  *              couche (voir Nuancier). C'est ce qui permet de changer de sens.
  *              Écrit aussi les propriétés PROP_ORIGINE et PROP_BASES des vues.
  *              Crée la vue NOM_NUANCIER si aucun nuancier n'existe. Range les
- *              nuanciers dans le dossier DOSSIER_NUANCIERS (voir Rangement).
+ *              nuanciers dans le dossier DOSSIER_PARAMETRES (voir Rangement).
  * Nuancier   : toute vue dont le nom commence par PREFIXE_NUANCIER (casse
  *              indifférente) est un nuancier. Le nuancier retenu fixe la
  *              couleur de base de chaque couche : la couleur de remplissage du
@@ -42,9 +42,12 @@
  *              aux couleurs par défaut : aucun choix demandé, les teintes sont
  *              reconnues grâce à PROP_BASES.
  * Rangement  : les nuanciers sont rangés dans le sous-dossier
- *              DOSSIER_NUANCIERS du dossier racine des vues, créé au besoin :
- *              à la création, et à chaque lancement pour un nuancier rangé
- *              ailleurs, avec la confirmation. Les éléments d'un nuancier créé
+ *              DOSSIER_PARAMETRES (« Paramètres », défini dans lib/commun.js,
+ *              commun aux vues de paramètres des scripts) du dossier racine
+ *              des vues, créé au besoin : à la création, et à chaque lancement
+ *              pour un nuancier rangé ailleurs (ancien dossier « Nuanciers »
+ *              compris), avec la confirmation. L'ancien dossier vide n'est pas
+ *              supprimé. Les éléments d'un nuancier créé
  *              vont dans le sous-dossier DOSSIER_NUANCIERS de leur dossier
  *              racine (Stratégie, Métier…). Les éléments d'un nuancier fait à
  *              la main ne sont pas déplacés : ils peuvent servir ailleurs.
@@ -162,7 +165,10 @@ load(__DIR__ + "../lib/commun.js");
     lirePreference: typeof lirePreference,
     ecrirePreference: typeof ecrirePreference,
     dossierParent: typeof dossierParent,
-    dossierRacine: typeof dossierRacine
+    dossierRacine: typeof dossierRacine,
+    estVue: typeof estVue,
+    sousDossierRacine: typeof sousDossierRacine,
+    estDansSousDossierRacine: typeof estDansSousDossierRacine
 });
 
 var PAS_LUMINOSITE = 0.03; // baisse de luminosité OKLCH par rang
@@ -174,7 +180,7 @@ var PROP_ORIGINE = "couleur_origine_degrade"; // propriété de la vue qui note 
 var PROP_BASES = "base_degrade";              // propriété de la vue qui note les couleurs de base utilisées
 var PREFIXE_NUANCIER = "Nuancier";            // début du nom des vues nuancier
 var NOM_NUANCIER = "Nuancier dégradé";        // nuancier créé s'il n'en existe aucun, proposé par défaut
-var DOSSIER_NUANCIERS = "Nuanciers";          // sous-dossier des nuanciers et de leurs éléments
+var DOSSIER_NUANCIERS = "Nuanciers";          // sous-dossier des éléments des nuanciers ; les vues vont dans DOSSIER_PARAMETRES (lib)
 var NIVEAUX_NUANCIER = RANG_MAX + 1; // éléments imbriqués par couche dans le nuancier créé : base, rangs 1 à RANG_MAX
 // Élément créé dans le nuancier pour chaque couche : [type, libellé].
 var ELEMENTS_NUANCIER = {
@@ -436,27 +442,22 @@ function planApercu(vue) {
 }
 
 /**
- * Sous-dossier DOSSIER_NUANCIERS du dossier racine qui contient l'objet ;
- * créé si creer est vrai, sinon null s'il n'existe pas.
+ * Sous-dossier de rangement d'un objet de nuancier : DOSSIER_PARAMETRES (lib)
+ * pour la vue, DOSSIER_NUANCIERS pour un élément (le dossier des vues
+ * n'accepte que des vues).
  */
-function dossierNuanciers(o, creer) {
-    var racine = dossierRacine(o), trouve = null;
-    if (!racine) return null;
-    $(racine).children("folder").each(function (d) {
-        if (!trouve && String(d.name).trim() === DOSSIER_NUANCIERS) trouve = d;
-    });
-    return trouve || (creer ? racine.createFolder(DOSSIER_NUANCIERS) : null);
+function dossierDeRangement(o) {
+    return estVue(o) ? DOSSIER_PARAMETRES : DOSSIER_NUANCIERS;
 }
 
-/** Vrai si l'objet est déjà rangé dans le dossier DOSSIER_NUANCIERS de son dossier racine. */
+/** Vrai si l'objet est déjà rangé dans son sous-dossier de rangement. */
 function estRange(o) {
-    var d = dossierParent(o), cible = dossierNuanciers(o, false);
-    return !!(d && cible && d.id === cible.id);
+    return estDansSousDossierRacine(o, dossierDeRangement(o));
 }
 
-/** Range l'objet dans le dossier DOSSIER_NUANCIERS de son dossier racine. */
+/** Range l'objet dans son sous-dossier de rangement, créé au besoin. */
 function ranger(o) {
-    if (!estRange(o)) dossierNuanciers(o, true).add(o);
+    if (!estRange(o)) sousDossierRacine(o, dossierDeRangement(o), true).add(o);
 }
 
 /**
@@ -715,7 +716,7 @@ if (!window.confirm((A_CREER ? "Aucun nuancier : la vue « " + NOM_NUANCIER + " 
         "couleurs par défaut.\n\n" : "") +
         plan.length + " objet(s) à recolorer dans " + vues.length + " vue(s).\n" +
         (apercu.length > 0 ? apercu.length + " objet(s) d'aperçu à mettre à jour dans « " + NUANCIER.name + " ».\n" : "") +
-        (A_RANGER.length > 0 ? A_RANGER.length + " nuancier(s) à ranger dans le dossier « " + DOSSIER_NUANCIERS + " ».\n" : "") +
+        (A_RANGER.length > 0 ? A_RANGER.length + " nuancier(s) à ranger dans le dossier « " + DOSSIER_PARAMETRES + " » des vues.\n" : "") +
         nbNotees + " couleur(s) d'origine notée(s) après l'opération (propriétés " + PROP_ORIGINE +
         " et " + PROP_BASES + " de " + aEcrire.length + " vue(s) mises à jour).\n\nAppliquer ?")) {
     console.log("Annulé. Aucune modification.");
@@ -723,7 +724,7 @@ if (!window.confirm((A_CREER ? "Aucun nuancier : la vue « " + NOM_NUANCIER + " 
 }
 A_RANGER.forEach(function (v) {
     ranger(v);
-    console.log("Nuancier « " + v.name + " » rangé dans le dossier « " + DOSSIER_NUANCIERS + " ».");
+    console.log("Nuancier « " + v.name + " » rangé dans le dossier « " + DOSSIER_PARAMETRES + " » des vues.");
 });
 if (A_CREER) {
     creerNuancier();

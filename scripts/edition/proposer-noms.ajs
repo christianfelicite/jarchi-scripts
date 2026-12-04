@@ -52,7 +52,10 @@
  *              du fichier à ignorer. Un nom d'action du modèle remplace celui
  *              du fichier ; une terminaison du modèle passe avant. Clé ou
  *              valeur invalide : arrêt avant toute modification. La vue
- *              n'est que lue.
+ *              n'est que lue. Sa place : le dossier « Paramètres » des vues
+ *              (DOSSIER_PARAMETRES de lib/commun.js), commun aux vues de
+ *              paramètres des scripts ; ailleurs, elle est lue quand même et
+ *              signalée dans la console.
  * Limites    : l'infinitif et les noms d'action sont reconnus par leur
  *              terminaison et par la table du fichier de règles : un mot rare
  *              peut être mal reconnu. Article ajouté au jugé : « Gestion de stock »
@@ -81,7 +84,9 @@ load(__DIR__ + "../lib/commun.js");
     titre: typeof titre,
     lire: typeof lire,
     arreter: typeof arreter,
-    proprietesDe: typeof proprietesDe
+    proprietesDe: typeof proprietesDe,
+    dossierParent: typeof dossierParent,
+    estDansSousDossierRacine: typeof estDansSousDossierRacine
 });
 
 var DEBUT_BLOC = "[Proposition de nom]";
@@ -233,6 +238,14 @@ function lireRegles() {
             "\n\nCorriger les propriétés de la vue. Aucune modification faite.");
     }
     SOURCES_REGLES.push("Règles du modèle : vue(s) « " + NOM_VUE_REGLES + " » (" + vues.length + ").");
+    // Lue où qu'elle soit, mais signalée hors du dossier des paramètres : c'est
+    // le dossier à laisser hors des exports partiels.
+    vues.forEach(function (v) {
+        if (estDansSousDossierRacine(v, DOSSIER_PARAMETRES)) return;
+        var d = dossierParent(v);
+        SOURCES_REGLES.push("À ranger : vue « " + v.name + " » dans le dossier « " + (d ? d.name : "?") +
+            " », à déplacer dans Vues > « " + DOSSIER_PARAMETRES + " ».");
+    });
     return fusionnerRegles(depot, duModele);
 }
 
