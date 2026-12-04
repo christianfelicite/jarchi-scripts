@@ -143,7 +143,7 @@ var PROP_ORIGINE = "couleur_origine_degrade"; // propriété de la vue qui note 
 var PROP_BASES = "base_degrade";              // propriété de la vue qui note les couleurs de base utilisées
 var PREFIXE_NUANCIER = "Nuancier";            // début du nom des vues nuancier
 var NOM_NUANCIER = "Nuancier dégradé";        // nuancier créé s'il n'en existe aucun, proposé par défaut
-var NIVEAUX_NUANCIER = 3; // éléments imbriqués par couche dans le nuancier créé : base, rang 1, rang 2
+var NIVEAUX_NUANCIER = RANG_MAX + 1; // éléments imbriqués par couche dans le nuancier créé : base, rangs 1 à RANG_MAX
 // Élément créé dans le nuancier pour chaque couche : [type, libellé].
 var ELEMENTS_NUANCIER = {
     strategie: ["capability", "Stratégie"],
@@ -410,11 +410,11 @@ function planApercu(vue) {
  */
 function creerNuancier() {
     var vue = model.createArchimateView(NOM_NUANCIER);
-    var note = vue.createObject("note", 20, 20, 980, 60);
+    var marge = 15, entete = 30, hauteurMin = 50, largeur = 260;
+    var note = vue.createObject("note", 20, 20, 4 * (largeur + 20) - 20, 60);
     note.text = "Couleurs de base de degrade-superposition.ajs. Changer la couleur de remplissage " +
         "de l'élément extérieur change la base de sa couche. Les éléments imbriqués sont un aperçu " +
         "des rangs 1, 2… : leur couleur n'est pas lue, le script la met à jour. Relancer ensuite le script.";
-    var marge = 15, entete = 30, hauteurMin = 50, largeur = 230;
     var hauteur = hauteurMin + (NIVEAUX_NUANCIER - 1) * (entete + marge);
     Object.keys(ELEMENTS_NUANCIER).forEach(function (k, i) {
         var parent = vue;
