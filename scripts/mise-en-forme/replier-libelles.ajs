@@ -24,30 +24,6 @@ load(__DIR__ + "../lib/commun.js");
 
 var LARGEUR_DEFAUT = 25;                              // caractères par ligne proposés
 var EXPRESSION_NOM = "${name}";                      // label posé sur un objet sans label
-var REPLI = /^\$\{wordwrap:\d+:([\s\S]*)\}$/;         // label déjà replié par ce script
-
-/**
- * Objets à traiter, sans doublon : objets de vue sélectionnés tels quels ;
- * pour une vue sélectionnée, ses éléments et groupes.
- */
-function objetsCibles() {
-    var objets = [], vus = {};
-    function ajouter(o) {
-        if (vus[o.id]) return;
-        vus[o.id] = true;
-        objets.push(o);
-    }
-    exigerSelection().each(function (o) {
-        if (estVue(o)) {
-            $(o).find().each(function (enfant) {
-                if (enfant.type === "diagram-model-group" || (lire(enfant, "concept") && !lire(enfant, "source"))) ajouter(enfant);
-            });
-        } else if (lire(o, "view")) {
-            ajouter(o);
-        }
-    });
-    return objets;
-}
 
 /** Largeur saisie : entier ≥ 0, ou null si l'utilisateur annule. */
 function demanderLargeur() {
@@ -61,22 +37,15 @@ function demanderLargeur() {
     return parseInt(texte, 10);
 }
 
-/** Label sans repli : contenu du wordwrap posé, sinon le label tel quel. */
-function labelInterieur(label) {
-    if (label === undefined) return undefined;
-    var m = REPLI.exec(String(label));
-    return m ? m[1] : String(label);
-}
-
 /** Label attendu pour la largeur demandée ; undefined = pas de label. */
 function labelAttendu(label, largeur) {
-    var interieur = labelInterieur(label);
+    var interieur = decouperRepli(label).interieur;
     if (largeur === 0) return interieur === EXPRESSION_NOM ? undefined : interieur;
     return "${wordwrap:" + largeur + ":" + (interieur === undefined ? EXPRESSION_NOM : interieur) + "}";
 }
 
 console.clear();
-var objets = objetsCibles();
+var objets = objetsDeVueCibles();
 if (objets.length === 0) {
     console.error("Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
     exit();
