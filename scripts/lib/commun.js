@@ -199,3 +199,38 @@ function designer(candidats, question, decrire) {
     }
     return null;
 }
+
+/**
+ * Objets de vue à mettre en forme, sans doublon : objets sélectionnés dans une
+ * vue tels quels ; pour une vue sélectionnée, ses éléments et groupes (pas les
+ * connexions).
+ */
+function objetsDeVueCibles() {
+    var objets = [], vus = {};
+    function ajouter(o) {
+        if (vus[o.id]) return;
+        vus[o.id] = true;
+        objets.push(o);
+    }
+    exigerSelection().each(function (o) {
+        if (estVue(o)) {
+            $(o).find().each(function (enfant) {
+                if (enfant.type === "diagram-model-group" || (lire(enfant, "concept") && !lire(enfant, "source"))) ajouter(enfant);
+            });
+        } else if (lire(o, "view")) {
+            ajouter(o);
+        }
+    });
+    return objets;
+}
+
+/**
+ * Label découpé autour du repli posé par mise-en-forme/replier-libelles.ajs :
+ * { enveloppe: "${wordwrap:N:" ou "", interieur: texte replié ou label entier }.
+ * Label absent : interieur undefined.
+ */
+function decouperRepli(label) {
+    if (label === undefined) return { enveloppe: "", interieur: undefined };
+    var m = /^(\$\{wordwrap:\d+:)([\s\S]*)\}$/.exec(String(label));
+    return m ? { enveloppe: m[1], interieur: m[2] } : { enveloppe: "", interieur: String(label) };
+}
