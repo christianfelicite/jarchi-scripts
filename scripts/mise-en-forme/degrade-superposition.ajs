@@ -22,14 +22,23 @@
  *              sélectionné. Deux éléments d'une même couche de couleurs
  *              différentes : le premier l'emporte, signalé dans la console.
  * Choix      : demandé au lancement, après l'action, s'il existe plusieurs
- *              nuanciers : liste triée par nom, NOM_NUANCIER proposé par
- *              défaut. Un seul nuancier : retenu sans question. Aucun : le
+ *              nuanciers : liste triée par nom. Proposé par défaut : le
+ *              dernier nuancier choisi pour ce modèle s'il existe encore,
+ *              sinon NOM_NUANCIER, sinon le premier. Un seul nuancier : retenu
+ *              sans question. Aucun : le
  *              script crée NOM_NUANCIER, avec un élément par couche à la
  *              couleur par défaut ; changer ensuite la couleur de remplissage
  *              de ces éléments, puis relancer. Pour une autre palette, dupliquer
  *              un nuancier et renommer la copie (« Nuancier pastel »…). Retour
  *              aux couleurs par défaut : aucun choix demandé, les teintes sont
  *              reconnues grâce à PROP_BASES.
+ * Dernier    : le nuancier choisi dans la liste est mémorisé, par
+ *              identifiant de modèle, dans les préférences Java de
+ *              l'utilisateur (nœud jarchi-scripts/degrade-superposition), hors
+ *              du modèle, dès qu'il est choisi, même si l'application est
+ *              ensuite annulée. La vue est retrouvée par son identifiant : la
+ *              renommer ne fait pas perdre le choix, tant qu'elle reste un
+ *              nuancier.
  * Bases      : la propriété PROP_BASES de la vue note, après un dégradé, les
  *              couleurs de base du nuancier qui diffèrent des couleurs par
  *              défaut, une valeur « couche=couleur ». Elle permet de
@@ -306,10 +315,14 @@ function vuesNuancier() {
     });
 }
 
-/** Nuancier choisi parmi plusieurs ; arrêt si l'utilisateur annule ou saisit un numéro invalide. */
+/**
+ * Nuancier choisi parmi plusieurs, mémorisé pour le prochain lancement ; arrêt
+ * si l'utilisateur annule ou saisit un numéro invalide.
+ */
 function choisirNuancier(liste) {
-    var defaut = 1;
-    liste.forEach(function (v, i) { if (String(v.name).trim() === NOM_NUANCIER) defaut = i + 1; });
+    var dernier = lirePreference("degrade-superposition", model.id), defaut = 1, memorise = false;
+    liste.forEach(function (v, i) { if (v.id === dernier) { defaut = i + 1; memorise = true; } });
+    if (!memorise) liste.forEach(function (v, i) { if (String(v.name).trim() === NOM_NUANCIER) defaut = i + 1; });
     var saisie = window.prompt("Nuancier ?\n\n" + liste.map(function (v, i) {
         return (i + 1) + " : " + String(v.name).trim();
     }).join("\n"), String(defaut));
@@ -322,7 +335,9 @@ function choisirNuancier(liste) {
         console.error("Choix invalide : « " + t + " ». Saisir un numéro de 1 à " + liste.length + ".");
         exit();
     }
-    return liste[parseInt(t, 10) - 1];
+    var choisi = liste[parseInt(t, 10) - 1];
+    ecrirePreference("degrade-superposition", model.id, choisi.id);
+    return choisi;
 }
 
 /**

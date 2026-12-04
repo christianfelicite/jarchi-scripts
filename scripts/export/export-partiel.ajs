@@ -192,12 +192,9 @@ console.log("Exports trouvés (" + trouves.length + ") : " + trouves.join(", "))
 // Dernier choix, mémorisé par modèle (identifiant du modèle) dans les
 // préférences Java de l'utilisateur : exports décochés, dossier, relations.
 // On retient les décochés : un export apparu depuis est coché par défaut.
-const Preferences = Java.type("java.util.prefs.Preferences");
-const PREFS = Preferences.userRoot().node("jarchi-scripts/export-partiel");
-
 function lireChoix() {
+  const brut = lirePreference("export-partiel", model.id);
   try {
-    const brut = PREFS.get(model.id, null);
     if (brut) return JSON.parse(brut);
   } catch (e) {
     console.log("Dernier choix illisible, ignoré : " + e);
@@ -206,17 +203,7 @@ function lireChoix() {
 }
 
 function memoriserChoix(choix) {
-  const brut = JSON.stringify(choix);
-  if (brut.length > Preferences.MAX_VALUE_LENGTH) {
-    console.log("Choix trop long pour être mémorisé (" + brut.length + " caractères).");
-    return;
-  }
-  try {
-    PREFS.put(model.id, brut);
-    PREFS.flush();
-  } catch (e) {
-    console.log("Choix non mémorisé : " + e);
-  }
+  ecrirePreference("export-partiel", model.id, JSON.stringify(choix));
 }
 
 // Fenêtre de choix, pré-remplie avec le dernier choix : exports à produire,
