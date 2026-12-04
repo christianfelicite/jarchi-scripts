@@ -1,0 +1,403 @@
+/*
+ * Objectif   : contrôler la formulation des noms des éléments et écrire, dans
+ *              leur documentation, une proposition de nom et les remarques.
+ * Prérequis  : sélectionner le modèle (tous ses éléments), un ou plusieurs
+ *              dossiers, vues ou éléments, dans l'arbre ou dans une vue
+ *              ouverte. Un objet de vue désigne son élément.
+ * Effets     : MODIFIE LE MODÈLE, après confirmation : seule la documentation
+ *              des éléments change, jamais leur nom. Compte rendu dans la
+ *              console. Refuser la confirmation laisse le modèle intact : le
+ *              script n'a alors servi que de contrôle.
+ *
+ * Proposition : bloc ajouté à la fin de la documentation, entre les lignes
+ *              « [Proposition de nom] » et « [Fin de la proposition] ». Le
+ *              reste de la documentation n'est pas touché. Relancer le script
+ *              remplace le bloc ; un nom devenu correct perd son bloc. Le nom
+ *              se corrige à la main, en reprenant la proposition ou non.
+ * Règles     : conventions de nommage en français.
+ *              Tous les éléments :
+ *              - pas d'espace au début ou à la fin, ni d'espaces répétés ;
+ *              - première lettre en majuscule ;
+ *              - pas de ponctuation finale (. ; : ,) ;
+ *              - pas de nom tout en majuscules (sigles d'un mot admis) ;
+ *              - pas de type en préfixe (« Processus : Facturer »).
+ *              Processus, fonctions, interactions, chaînes de valeur : verbe
+ *              à l'infinitif en tête (« Gérer les commandes »). Un nom qui
+ *              commence par un nom d'action (« Gestion des commandes ») reçoit
+ *              une proposition.
+ *              Événements : état atteint, nom + participe passé (« Commande
+ *              reçue »). Remarque seulement, sans proposition.
+ *              Capacités : groupe nominal (« Gestion des commandes »). Un nom
+ *              qui commence par un verbe connu reçoit une proposition.
+ *              Acteurs, rôles, objets, composants, interfaces, nœuds… :
+ *              groupe nominal, pas de verbe à l'infinitif en tête. Remarque
+ *              seulement.
+ *              Services, éléments de motivation, lots de travail, regroupements
+ *              et jonctions : règles communes seulement (jonctions exclues).
+ * Limites    : l'infinitif et les noms d'action sont reconnus par leur
+ *              terminaison et par une table (VERBES) : un mot rare peut être
+ *              mal reconnu. Article ajouté au jugé : « Gestion de stock »
+ *              donne « Gérer stock », avec une remarque. Relations et vues non
+ *              contrôlées.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(function (presentes) {
+    var manquantes = Object.keys(presentes).filter(function (n) { return presentes[n] !== "function"; });
+    if (manquantes.length === 0) return;
+    var message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+        "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+        "Aucune modification faite.";
+    console.error(message);
+    window.alert(message);
+    exit();
+})({
+    exigerModele: typeof exigerModele,
+    titre: typeof titre,
+    lire: typeof lire
+});
+
+var DEBUT_BLOC = "[Proposition de nom]";
+var FIN_BLOC = "[Fin de la proposition]";
+
+// Familles de types, selon la règle de grammaire qui s'applique.
+var COMPORTEMENTS = /^(business|application|technology)-(process|function|interaction)$|^value-stream$/;
+var EVENEMENTS = /^(business|application|technology|implementation)-event$/;
+var CAPACITES = /^capability$/;
+var NOMINAUX = /^(business-(actor|role|collaboration|interface|object)|contract|representation|product|application-(component|collaboration|interface)|data-object|node|device|system-software|technology-(collaboration|interface)|path|communication-network|artifact|equipment|facility|distribution-network|material|location|stakeholder|resource|deliverable|plateau)$/;
+
+// Mots placés en préfixe d'un nom pour rappeler le type, suivis de « : » ou « - ».
+var PREFIXES_TYPE = /^(processus|fonction|interaction|service|événement|evenement|acteur|rôle|role|objet|composant|application|interface|donnée|donnee|capacité|capacite|nœud|noeud|équipement|equipement|artefact|livrable)( (métier|applicatif|applicative|technique|technologique|de données))? *[:\-–—] *(?=\S)/i;
+
+// Nom d'action → verbe à l'infinitif. Prioritaire sur les terminaisons
+// régulières (-ation → -er, -ement → -er…), qui couvrent le reste. Le sens
+// inverse (verbe → nom d'action) sert aux capacités et n'utilise que cette
+// table : la première entrée d'un verbe l'emporte.
+var VERBES = {
+    "gestion": "gérer", "saisie": "saisir", "suivi": "suivre", "contrôle": "contrôler",
+    "calcul": "calculer", "envoi": "envoyer", "analyse": "analyser", "paiement": "payer",
+    "collecte": "collecter", "édition": "éditer", "achat": "acheter", "vente": "vendre",
+    "recherche": "rechercher", "demande": "demander", "maintenance": "maintenir",
+    "surveillance": "surveiller", "livraison": "livrer", "ouverture": "ouvrir",
+    "fermeture": "fermer", "clôture": "clôturer", "lecture": "lire", "écriture": "écrire",
+    "signature": "signer", "connexion": "se connecter", "déploiement": "déployer",
+    "règlement": "régler", "acquisition": "acquérir", "définition": "définir",
+    "réception": "recevoir", "production": "produire", "inscription": "inscrire",
+    "souscription": "souscrire", "conception": "concevoir", "transmission": "transmettre",
+    "émission": "émettre", "résolution": "résoudre", "publication": "publier",
+    "communication": "communiquer", "exécution": "exécuter", "distribution": "distribuer",
+    "diffusion": "diffuser", "sélection": "sélectionner", "correction": "corriger",
+    "protection": "protéger", "description": "décrire", "instruction": "instruire",
+    "application": "appliquer", "retour": "retourner", "relance": "relancer",
+    "transfert": "transférer", "tri": "trier", "choix": "choisir", "accueil": "accueillir",
+    "audit": "auditer", "test": "tester", "import": "importer", "export": "exporter",
+    "accès": "accéder", "dépôt": "déposer", "mesure": "mesurer", "revue": "revoir",
+    "rédaction": "rédiger", "rejet": "rejeter", "refus": "refuser", "ajout": "ajouter",
+    "suppression": "supprimer", "établissement": "établir", "remplissage": "remplir",
+    "approbation": "approuver", "facturation": "facturer", "validation": "valider",
+    "création": "créer", "planification": "planifier", "vérification": "vérifier",
+    "pilotage": "piloter", "traitement": "traiter", "enregistrement": "enregistrer",
+    "archivage": "archiver", "consultation": "consulter", "modification": "modifier",
+    "réservation": "réserver", "évaluation": "évaluer", "organisation": "organiser",
+    "mise à jour": "mettre à jour", "mise en place": "mettre en place",
+    "mise en œuvre": "mettre en œuvre", "prise en charge": "prendre en charge"
+};
+
+// Noms terminés comme un infinitif (-er, -ir, -re, -oir) ou comme un nom
+// d'action régulier (-ement, -age) : ni verbes, ni noms d'action.
+var NON_VERBES = ["message", "événement", "équipement", "département", "logement",
+    "village", "image", "page", "étage", "garage", "stage", "visage", "langage", "personnage",
+    "dossier", "fichier", "registre", "centre", "courrier", "avenir", "titre",
+    "ordre", "offre", "livre", "lettre", "calendrier", "cahier", "pilier", "membre", "chiffre",
+    "filtre", "cadre", "nombre", "numéro", "partenaire", "fournisseur", "utilisateur", "client",
+    "serveur", "routeur", "capteur", "acteur", "secteur", "facteur", "moteur",
+    "pouvoir", "savoir", "devoir", "rapport", "support", "portail", "référentiel", "dispositif",
+    "salaire", "inventaire", "formulaire", "annuaire", "glossaire", "répertoire", "territoire",
+    "trajectoire", "histoire", "mémoire", "victoire", "ministère", "critère", "caractère",
+    "matière", "frontière", "carrière", "filière", "lumière", "barrière", "manière", "chaire",
+    "commentaire", "dictionnaire", "questionnaire", "gestionnaire", "bénéficiaire",
+    "destinataire", "propriétaire", "prestataire", "mandataire", "signataire", "secrétaire",
+    "notaire", "horaire", "tarif", "atelier", "chantier", "métier", "quartier", "papier",
+    "panier", "entier", "premier", "dernier", "particulier", "foyer", "loyer", "danger",
+    "hiver", "cancer", "laser", "poster", "master", "manager", "leader", "cluster", "router",
+    "docker", "server", "container", "player", "loader", "reader", "writer", "viewer",
+    "scheduler", "broker", "tracker", "worker", "connecteur", "air", "désir", "plaisir",
+    "loisir", "soir", "miroir", "tiroir", "couloir", "espoir", "comptoir", "trottoir",
+    "réservoir", "dortoir", "terroir", "laboratoire", "observatoire", "conservatoire",
+    "auditoire", "accessoire", "itinéraire", "calcaire", "dentaire", "sanitaire",
+    "budgétaire", "comptable", "lettre", "théâtre", "spectre", "sceptre", "mètre", "paramètre",
+    "périmètre", "kilomètre", "diamètre", "fenêtre", "être", "maître", "prêtre", "cloître",
+    "désordre", "poudre", "foudre", "coudre", "zèbre", "arbre", "marbre", "sabre", "fibre",
+    "libre", "équilibre", "timbre", "chambre", "nombre", "ombre", "concombre", "octobre",
+    "novembre", "décembre", "septembre", "sucre", "ocre", "cercle", "socle", "article",
+    "véhicule", "contre", "entre", "autre", "notre", "votre", "outre", "quatre", "vitre"];
+
+// Petits mots laissés en minuscules quand un nom en majuscules est repassé en
+// minuscules. Les autres mots de 2 à 4 lettres sont pris pour des sigles.
+var MOTS_OUTILS = ["à", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le",
+    "les", "ou", "par", "pour", "sur", "un", "une", "avec", "dans", "sans", "vers"];
+
+// Classes de lettres sans \p{…} : le moteur de jArchi peut être Nashorn (ES5).
+var LETTRE = "A-Za-zÀ-ÖØ-öø-ÿŒœ";
+var MAJ = "A-ZÀ-ÖØ-ÞŒ";
+var MIN = "a-zß-öø-ÿœ";
+var RE_INFINITIF = new RegExp("^[" + LETTRE + "]{2,}(er|ir|re|oir)$");
+var RE_MOT_MAJUSCULE = new RegExp("[" + MAJ + "]{5,}");
+var RE_NON_LETTRE = new RegExp("[^" + LETTRE + "]", "g");
+var RE_MINUSCULE_INITIALE = new RegExp("^[" + MIN + "]");
+var RE_SIGLE_INITIAL = new RegExp("^.[" + MAJ + "]");
+
+var estNonVerbe = {};
+NON_VERBES.forEach(function (m) { estNonVerbe[m] = true; });
+
+// Verbe → premier nom d'action de la table, pour les capacités.
+var NOMS_ACTION = {};
+Object.keys(VERBES).forEach(function (n) {
+    var v = VERBES[n].replace(/^se /, "");
+    if (!NOMS_ACTION[v]) NOMS_ACTION[v] = n;
+});
+
+function majusculeInitiale(s) {
+    return s.charAt(0).toUpperCase() + s.substring(1);
+}
+
+/** Premier mot, en minuscules, sans apostrophe finale. */
+function premierMot(nom) {
+    var m = /^[^\s']+/.exec(nom);
+    return m ? m[0].toLowerCase() : "";
+}
+
+/** Vrai si le nom commence par un verbe à l'infinitif, pronominal compris. */
+function commenceParInfinitif(nom) {
+    var reste = nom.replace(/^(se |s')/i, "");
+    var mot = premierMot(reste);
+    if (NOMS_ACTION[mot]) return true;
+    return !estNonVerbe[mot] && RE_INFINITIF.test(mot);
+}
+
+/** Verbe connu en tête du nom (sans « se ») : { longueur, nomAction } ou null. */
+function verbeEnTete(nom) {
+    var bas = nom.toLowerCase();
+    var verbes = Object.keys(NOMS_ACTION).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < verbes.length; i++) {
+        var v = verbes[i];
+        if (bas.indexOf(v) === 0 && (bas.length === v.length || /[\s']/.test(bas.charAt(v.length)))) {
+            return { longueur: v.length, nomAction: NOMS_ACTION[v] };
+        }
+    }
+    return null;
+}
+
+/**
+ * Nom d'action en tête du nom : { longueur, verbe } ou null. Table d'abord
+ * (entrées de plusieurs mots comprises), puis terminaisons régulières.
+ */
+function nomAction(nom) {
+    var bas = nom.toLowerCase();
+    var cles = Object.keys(VERBES).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < cles.length; i++) {
+        var c = cles[i];
+        if (bas.indexOf(c) === 0 && (bas.length === c.length || /[\s']/.test(bas.charAt(c.length)))) {
+            return { longueur: c.length, verbe: VERBES[c] };
+        }
+    }
+    var mot = premierMot(nom);
+    if (estNonVerbe[mot]) return null;
+    var regles = [[/ification$/, "ifier"], [/isation$/, "iser"], [/ation$/, "er"], [/ement$/, "er"], [/age$/, "er"]];
+    for (var j = 0; j < regles.length; j++) {
+        if (mot.length > 6 && regles[j][0].test(mot)) {
+            return { longueur: mot.length, verbe: mot.replace(regles[j][0], regles[j][1]) };
+        }
+    }
+    return null;
+}
+
+/** Complément d'un nom d'action réécrit pour suivre un verbe : « des X » → « les X ». */
+function complementApresVerbe(reste) {
+    var aVerifier = false;
+    var sortie = reste.replace(/(^|\bet |\bou |, )(des |du |de la |de l'|d'une? |de |d')/gi, function (tout, avant, article) {
+        var a = article.toLowerCase();
+        var remplacement = { "des ": "les ", "du ": "le ", "de la ": "la ", "de l'": "l'", "d'un ": "un ", "d'une ": "une " }[a];
+        if (remplacement === undefined) {
+            aVerifier = true;
+            remplacement = "";
+        }
+        return avant + remplacement;
+    });
+    return { texte: sortie, aVerifier: aVerifier };
+}
+
+/** Complément d'un verbe réécrit pour suivre un nom d'action : « les X » → « des X ». */
+function complementApresNom(reste) {
+    var sortie = reste.replace(/(^|\bet |\bou |, )(les |le |la |l'|une? )/gi, function (tout, avant, article) {
+        return avant + { "les ": "des ", "le ": "du ", "la ": "de la ", "l'": "de l'", "un ": "d'un ", "une ": "d'une " }[article.toLowerCase()];
+    });
+    if (sortie === reste && reste !== "") sortie = (/^[aeiouyéèêàâîôûœh]/i.test(reste) ? "d'" : "de ") + reste;
+    return sortie;
+}
+
+/**
+ * Contrôle d'un nom : { proposition, remarques }. La proposition est le nom
+ * après les corrections automatiques ; égale au nom, rien n'a pu être corrigé.
+ */
+function controlerNom(nom, type) {
+    var remarques = [];
+    if (!nom || nom.trim() === "") return { proposition: nom, remarques: ["Nom vide : nommer l'élément."] };
+
+    var p = nom.replace(/\s+/g, " ").trim();
+    if (p !== nom) remarques.push("Espaces en trop (début, fin ou répétés).");
+
+    var sansPrefixe = p.replace(PREFIXES_TYPE, "");
+    if (sansPrefixe !== p) {
+        remarques.push("Type en préfixe : le type est déjà porté par l'élément.");
+        p = sansPrefixe;
+    }
+
+    var sansPoint = p.replace(/\s*[.;:,]+$/, "");
+    if (sansPoint !== p && !/\.\.\.$|…$/.test(p)) {
+        remarques.push("Ponctuation finale à retirer.");
+        p = sansPoint;
+    }
+
+    var mots = p.split(" ");
+    if (mots.length > 1 && p === p.toUpperCase() && RE_MOT_MAJUSCULE.test(p)) {
+        remarques.push("Nom tout en majuscules : majuscule à l'initiale seulement, sigles conservés.");
+        p = majusculeInitiale(mots.map(function (m) {
+            var bas = m.toLowerCase();
+            if (MOTS_OUTILS.indexOf(bas.replace(/'.*$/, "")) >= 0 || m.replace(RE_NON_LETTRE, "").length > 4) return bas;
+            return m;
+        }).join(" "));
+    }
+
+    // Une marque ou un sigle (« iPhone », « eCRM ») garde sa minuscule.
+    if (RE_MINUSCULE_INITIALE.test(p) && !RE_SIGLE_INITIAL.test(p)) {
+        remarques.push("Première lettre en majuscule.");
+        p = majusculeInitiale(p);
+    }
+
+    if (COMPORTEMENTS.test(type) && !commenceParInfinitif(p)) {
+        var action = nomAction(p);
+        if (action) {
+            var complement = complementApresVerbe(p.substring(action.longueur).replace(/^ /, ""));
+            p = majusculeInitiale(action.verbe) + (complement.texte ? " " + complement.texte : "");
+            remarques.push("Comportement : commencer par un verbe à l'infinitif (« Gérer les commandes »)." +
+                (complement.aVerifier ? " Article à vérifier dans la proposition." : ""));
+        } else {
+            remarques.push("Comportement : commencer par un verbe à l'infinitif (« Gérer les commandes »). Pas de proposition automatique.");
+        }
+    } else if (CAPACITES.test(type) && commenceParInfinitif(p)) {
+        var pronominal = /^(se |s')/i.test(p);
+        var sansSe = p.replace(/^(se |s')/i, "");
+        var enTete = verbeEnTete(sansSe);
+        if (enTete) {
+            var reste = sansSe.substring(enTete.longueur).replace(/^ /, "");
+            p = majusculeInitiale(enTete.nomAction) + (reste ? " " + complementApresNom(reste) : "");
+            remarques.push("Capacité : groupe nominal (« Gestion des commandes »)." +
+                (pronominal ? " Verbe pronominal : proposition à vérifier." : ""));
+        } else {
+            remarques.push("Capacité : groupe nominal (« Gestion des commandes »), pas de verbe en tête. Pas de proposition automatique.");
+        }
+    } else if (EVENEMENTS.test(type) && (commenceParInfinitif(p) || nomAction(p))) {
+        remarques.push("Événement : formuler un état atteint, nom + participe passé (« Commande reçue »).");
+    } else if (NOMINAUX.test(type) && commenceParInfinitif(p)) {
+        remarques.push("Structure : groupe nominal (« Portail client »), pas de verbe à l'infinitif en tête.");
+    }
+
+    return { proposition: p, remarques: remarques };
+}
+
+/** Bloc de proposition à écrire dans la documentation ; "" si le nom est correct. */
+function blocProposition(nom, controle) {
+    if (controle.remarques.length === 0) return "";
+    var lignes = [DEBUT_BLOC];
+    if (controle.proposition !== nom) lignes.push("Nom proposé : " + controle.proposition);
+    lignes.push("Remarques :");
+    controle.remarques.forEach(function (r) { lignes.push("- " + r); });
+    lignes.push(FIN_BLOC);
+    return lignes.join("\n");
+}
+
+function echapper(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+var BLOC_EXISTANT = new RegExp("\\s*" + echapper(DEBUT_BLOC) + "[\\s\\S]*?" + echapper(FIN_BLOC), "g");
+
+/** Documentation sans l'ancien bloc, avec le nouveau à la fin s'il y en a un. */
+function nouvelleDocumentation(doc, bloc) {
+    var base = (doc || "").replace(BLOC_EXISTANT, "").replace(/\s+$/, "");
+    if (!bloc) return base;
+    return base ? base + "\n\n" + bloc : bloc;
+}
+
+var NON_ELEMENTS = /-relationship$|^junction$|diagram|^folder$|-model$/;
+
+/** Éléments visés : sélection (modèle, dossiers, vues, éléments), sans doublon ni jonction. */
+function elementsVises() {
+    var elements = [], vus = {};
+    function ajouter(o) {
+        var e = lire(o, "concept") || o;
+        if (vus[e.id]) return;
+        if (NON_ELEMENTS.test(e.type)) return;
+        vus[e.id] = true;
+        elements.push(e);
+    }
+    $(selection).each(function (o) {
+        if (o.type === "archimate-model") $(o).find("element").each(ajouter);
+        else if (o.type === "folder" || o.type === "archimate-diagram-model") $(o).find("element").each(ajouter);
+        else ajouter(o);
+    });
+    return elements;
+}
+
+exigerModele();
+console.clear();
+titre("Formulation des noms");
+
+var elements = elementsVises();
+if (elements.length === 0) {
+    arreter("Aucun élément dans la sélection. Sélectionner le modèle, des dossiers, des vues ou des éléments.");
+}
+
+var aEcrire = [], aRetirer = [], nonConformes = 0;
+elements.sort(function (a, b) { return a.type.localeCompare(b.type) || (a.name || "").localeCompare(b.name || ""); });
+elements.forEach(function (e) {
+    var controle = controlerNom(e.name, e.type);
+    var bloc = blocProposition(e.name, controle);
+    var doc = e.documentation || "";
+    var nouvelle = nouvelleDocumentation(doc, bloc);
+    if (bloc) {
+        nonConformes++;
+        console.log(e.type + "\t« " + e.name + " »" +
+            (controle.proposition !== e.name ? " → « " + controle.proposition + " »" : ""));
+        controle.remarques.forEach(function (r) { console.log("\t- " + r); });
+    }
+    if (bloc && nouvelle !== doc) aEcrire.push({ element: e, documentation: nouvelle });
+    else if (!bloc && doc.indexOf(DEBUT_BLOC) >= 0) aRetirer.push({ element: e, documentation: nouvelle });
+});
+
+console.log("");
+console.log(elements.length + " élément(s) contrôlé(s), " + nonConformes + " à reformuler.");
+
+if (aEcrire.length + aRetirer.length === 0) {
+    console.log("Documentation déjà à jour : aucune modification.");
+    window.alert(elements.length + " élément(s) contrôlé(s), " + nonConformes +
+        " à reformuler.\nDocumentation déjà à jour : aucune modification.");
+    exit();
+}
+
+var question = elements.length + " élément(s) contrôlé(s), " + nonConformes + " à reformuler (détail dans la console).\n\n" +
+    "Modifier la documentation ?\n" +
+    "- propositions écrites ou mises à jour : " + aEcrire.length + "\n" +
+    "- propositions retirées (nom devenu correct) : " + aRetirer.length + "\n\n" +
+    "Les noms ne sont pas modifiés.";
+if (!window.confirm(question)) {
+    console.log("Annulé : aucune modification.");
+    exit();
+}
+
+aEcrire.concat(aRetirer).forEach(function (m) { m.element.documentation = m.documentation; });
+console.log("Documentation modifiée : " + aEcrire.length + " proposition(s) écrite(s), " +
+    aRetirer.length + " retirée(s).");
