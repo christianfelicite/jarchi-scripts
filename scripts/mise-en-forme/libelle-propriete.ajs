@@ -1,20 +1,21 @@
 /*
- * Objectif   : afficher, sous le nom des objets de vue, la valeur d'une
+ * Objectif   : afficher, au-dessus du nom des objets de vue, la valeur d'une
  *              propriété de leur concept, par le label (onglet « Label »).
  * Prérequis  : sélectionner des objets dans une vue ouverte, ou une ou
  *              plusieurs vues dans l'arbre du modèle (tous leurs éléments et
  *              groupes sont alors traités, pas les connexions).
  * Effets     : MODIFIE LES VUES, après confirmation. Le label de chaque objet
- *              reçoit ${property:<clé>}, expression native d'Archi, après un
- *              retour à la ligne (SEPARATEUR). Affichage dynamique : une
+ *              commence par ${property:<clé>}, expression native d'Archi,
+ *              suivie d'un retour à la ligne (SEPARATEUR) : le nom passe à la
+ *              fin. Affichage dynamique : une
  *              valeur modifiée est suivie. Les concepts ne changent pas.
  *              Compte rendu dans la console.
  * Propriété  : choisie au lancement parmi les clés des concepts traités
  *              (numéro ou clé). Groupe : ses propres propriétés.
- * Label      : objet sans label : il reçoit ${name} puis la propriété.
- *              Label existant : la propriété est ajoutée à la fin. Label
+ * Label      : objet sans label : il reçoit la propriété puis ${name}.
+ *              Label existant : la propriété est ajoutée au début. Label
  *              replié (mise-en-forme/replier-libelles.ajs) : la propriété est
- *              ajoutée dans le repli. Label qui affiche déjà la propriété :
+ *              ajoutée au début, dans le repli. Label qui affiche déjà la propriété :
  *              inchangé. Relancer le script ne cumule donc rien.
  * Sans valeur: un objet dont le concept n'a pas la propriété, ou l'a vide,
  *              n'est pas modifié (pas de ligne vide), signalé dans la console.
@@ -28,7 +29,7 @@
  */
 load(__DIR__ + "../lib/commun.js");
 
-var SEPARATEUR = "\n";               // inséré entre le label existant et la propriété
+var SEPARATEUR = "\n";               // inséré entre la propriété et le label existant
 var EXPRESSION_NOM = "${name}";      // label de départ d'un objet sans label
 
 /** Objet qui porte les propriétés affichées : le concept, sinon l'objet (groupe). */
@@ -77,7 +78,7 @@ function choisirCle(cles) {
     var liste = cles.map(function (c, i) {
         return (i + 1) + " : " + c.cle + " (" + c.nombre + " objet(s))";
     }).join("\n");
-    var saisie = window.prompt("Propriété à afficher sous le nom (numéro ou clé).\n" +
+    var saisie = window.prompt("Propriété à afficher au-dessus du nom (numéro ou clé).\n" +
         "Préfixer de « - » pour la retirer du label.\n\n" +
         (liste || "(aucune propriété sur les objets traités)"), cles.length ? "1" : "");
     if (saisie === null || saisie === undefined) {
@@ -102,7 +103,7 @@ function choisirCle(cles) {
 function labelAvecAjout(label, expression) {
     if (label !== undefined && String(label).indexOf(expression) !== -1) return label;
     var d = decouperRepli(label);
-    var interieur = (d.interieur === undefined ? EXPRESSION_NOM : d.interieur) + SEPARATEUR + expression;
+    var interieur = expression + SEPARATEUR + (d.interieur === undefined ? EXPRESSION_NOM : d.interieur);
     return d.enveloppe ? d.enveloppe + interieur + "}" : interieur;
 }
 
@@ -110,7 +111,7 @@ function labelAvecAjout(label, expression) {
 function labelSansAjout(label, expression) {
     if (label === undefined) return undefined;
     var d = decouperRepli(label);
-    var interieur = d.interieur.split(SEPARATEUR + expression).join("").split(expression).join("");
+    var interieur = d.interieur.split(expression + SEPARATEUR).join("").split(expression).join("");
     if (d.enveloppe) return d.enveloppe + interieur + "}";
     return (interieur === EXPRESSION_NOM || interieur === "") ? undefined : interieur;
 }
@@ -127,7 +128,7 @@ var expression = "${property:" + choix.cle + "}";
 
 var question = choix.retrait
     ? "Retirer la propriété « " + choix.cle + " » du label de " + objets.length + " objet(s) ?"
-    : "Afficher la propriété « " + choix.cle + " » sous le nom de " + objets.length + " objet(s) ?\n" +
+    : "Afficher la propriété « " + choix.cle + " » au-dessus du nom de " + objets.length + " objet(s) ?\n" +
       "Les objets sans valeur pour cette propriété ne sont pas modifiés.";
 if (!window.confirm(question)) {
     console.log("Annulé. Aucune modification.");
