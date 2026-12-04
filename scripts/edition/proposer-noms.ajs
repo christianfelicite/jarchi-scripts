@@ -86,11 +86,23 @@ function lireRegles() {
     } catch (e) {
         arreter("Fichier de règles illisible : " + chemin + "\n" + e + "\n\nAucune modification faite.");
     }
+    texte = texte.replace(/^\uFEFF/, "");
+    var reprendre = "Reprendre le fichier du dépôt (dossier scripts/edition) si besoin. Aucune modification faite.";
+    if (texte.replace(/\s+/g, "") === "") {
+        arreter("Fichier de règles vide : " + chemin + "\n\n" + reprendre);
+    }
     try {
-        regles = JSON.parse(texte.replace(/^\uFEFF/, ""));
+        regles = JSON.parse(texte);
     } catch (e) {
-        arreter("Fichier de règles mal formé (JSON) : " + chemin + "\n" + e +
-            "\n\nVérifier guillemets et virgules. Aucune modification faite.");
+        // Fin du texte lu : montre un fichier tronqué ou une accolade manquante.
+        var fin = texte.replace(/\s+$/, "");
+        arreter("Fichier de règles mal formé (JSON) : " + chemin + "\n" + e + "\n\n" +
+            texte.length + " caractère(s) lu(s) ; fin du fichier : « …" +
+            fin.substring(Math.max(0, fin.length - 60)).replace(/\s+/g, " ") + " »\n" +
+            "Le fichier doit finir par « } ». Vérifier guillemets, virgules et crochets. " + reprendre);
+    }
+    if (!regles || typeof regles !== "object" || Array.isArray(regles)) {
+        arreter("Fichier de règles mal formé : " + chemin + "\nTable { … } attendue.\n\n" + reprendre);
     }
     var listes = ["comportement", "evenement", "capacite", "structure", "prefixes_type",
         "qualificatifs_type", "terminaisons", "non_verbes", "mots_outils"];
