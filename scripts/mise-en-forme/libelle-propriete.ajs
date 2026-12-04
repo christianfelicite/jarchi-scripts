@@ -81,10 +81,7 @@ function choisirCle(cles) {
     var saisie = window.prompt("Propriété à afficher au-dessus du nom (numéro ou clé).\n" +
         "Préfixer de « - » pour la retirer du label.\n\n" +
         (liste || "(aucune propriété sur les objets traités)"), cles.length ? "1" : "");
-    if (saisie === null || saisie === undefined) {
-        console.log("Annulé. Aucune modification.");
-        exit();
-    }
+    if (saisie === null || saisie === undefined) arreter("Annulé. Aucune modification.");
     var texte = String(saisie).trim();
     var retrait = texte.charAt(0) === "-";
     if (retrait) texte = texte.substring(1).trim();
@@ -117,11 +114,10 @@ function labelSansAjout(label, expression) {
 }
 
 console.clear();
+console.log("Libellé propriété : lancement.");
+if ($(selection).size() === 0) arreter("Sélection vide. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
 var objets = objetsDeVueCibles();
-if (objets.length === 0) {
-    console.error("Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
-    exit();
-}
+if (objets.length === 0) arreter("Aucun élément ni groupe dans la sélection. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
 
 var choix = choisirCle(clesDisponibles(objets));
 var expression = "${property:" + choix.cle + "}";
