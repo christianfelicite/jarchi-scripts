@@ -17,6 +17,7 @@
  * Règles     : conventions de nommage en français.
  *              Tous les éléments :
  *              - pas de caractère invisible (copier-coller) ;
+ *              - pas de guillemets autour du nom ;
  *              - pas d'espace au début ou à la fin, ni d'espaces répétés ;
  *              - première lettre en majuscule ;
  *              - pas de ponctuation finale (. ; : ,) ;
@@ -259,6 +260,14 @@ function controlerNom(nom, type) {
     var espaces = p.replace(/\s+/g, " ").trim();
     if (espaces !== p) remarques.push("Espaces en trop (début, fin ou répétés).");
     p = espaces;
+
+    // Guillemets autour du nom, ou seulement au début ou à la fin : ils
+    // empêchent de reconnaître le premier mot.
+    var sansGuillemets = p.replace(/^["«“„]\s*/, "").replace(/\s*["»”]$/, "");
+    if (sansGuillemets !== p && sansGuillemets !== "") {
+        remarques.push("Guillemets autour du nom à retirer.");
+        p = sansGuillemets;
+    }
 
     var sansPrefixe = p.replace(PREFIXES_TYPE, "");
     if (sansPrefixe !== p) {
