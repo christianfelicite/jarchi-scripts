@@ -74,6 +74,58 @@ function estVue(o) {
     return o.type === "archimate-diagram-model" || o.type === "sketch-model" || o.type === "canvas-model";
 }
 
+/**
+ * Préférences de l'utilisateur, hors du modèle : préférences Java, nœud
+ * jarchi-scripts/<script>. Servent à mémoriser un choix d'un lancement à
+ * l'autre, sans modifier le modèle.
+ */
+function noeudPreferences(script) {
+    return Java.type("java.util.prefs.Preferences").userRoot().node("jarchi-scripts/" + script);
+}
+
+/** Valeur mémorisée (chaîne) pour la clé, null si absente ou illisible. */
+function lirePreference(script, cle) {
+    try {
+        return noeudPreferences(script).get(cle, null);
+    } catch (e) {
+        console.log("Préférence illisible, ignorée : " + e);
+        return null;
+    }
+}
+
+/** Mémorise la valeur (chaîne) pour la clé ; faux si elle n'a pas pu l'être. */
+function ecrirePreference(script, cle, valeur) {
+    var max = Java.type("java.util.prefs.Preferences").MAX_VALUE_LENGTH;
+    if (valeur.length > max) {
+        console.log("Valeur trop longue pour être mémorisée (" + valeur.length + " caractères).");
+        return false;
+    }
+    try {
+        var noeud = noeudPreferences(script);
+        noeud.put(cle, valeur);
+        noeud.flush();
+        return true;
+    } catch (e) {
+        console.log("Valeur non mémorisée : " + e);
+        return false;
+    }
+}
+
+/** Dossier qui contient l'objet (concept, vue ou dossier), null s'il n'est pas dans un dossier. */
+function dossierParent(o) {
+    var p = $(o).parent();
+    if (p.size() === 0) return null;
+    var d = p.first();
+    return d && d.type === "folder" ? d : null;
+}
+
+/** Dossier racine (Métier, Vues…) qui contient l'objet, null s'il n'est dans aucun. */
+function dossierRacine(o) {
+    var d = dossierParent(o);
+    while (d && dossierParent(d)) d = dossierParent(d);
+    return d;
+}
+
 /** Nom de fichier sûr, dérivé d'un libellé. */
 function nomDeFichier(libelle, extension) {
     return String(libelle).replace(/[\\\/:*?"<>|]/g, "_") + "." + extension;

@@ -8,10 +8,59 @@
  * Effets     : MODIFIE LES VUES SÉLECTIONNÉES, après confirmation. Change la
  *              couleur de remplissage des objets de rang 1 et plus. Un objet
  *              de rang 0 n'est modifié que s'il porte une couleur produite par
- *              ce script : il retrouve alors sa couleur d'origine (voir
- *              Mémoire), à défaut la couleur de sa couche. C'est ce qui permet
- *              de changer de sens. Écrit aussi la propriété PROP_ORIGINE des
- *              vues.
+ *              ce script ou aucune couleur : il retrouve alors sa couleur
+ *              d'origine (voir Mémoire), à défaut la couleur de base de sa
+ *              couche (voir Nuancier). C'est ce qui permet de changer de sens.
+ *              Écrit aussi les propriétés PROP_ORIGINE et PROP_BASES des vues.
+ *              Crée la vue NOM_NUANCIER si aucun nuancier n'existe. Range les
+ *              nuanciers dans le dossier DOSSIER_NUANCIERS (voir Rangement).
+ * Nuancier   : toute vue dont le nom commence par PREFIXE_NUANCIER (casse
+ *              indifférente) est un nuancier. Le nuancier retenu fixe la
+ *              couleur de base de chaque couche : la couleur de remplissage du
+ *              premier élément de la couche qui n'est pas imbriqué dans un
+ *              élément de la même couche. Couche absente du nuancier, ou
+ *              élément sans couleur : couleur par défaut d'Archi (COULEURS,
+ *              lib). Deux tels éléments d'une même couche de couleurs
+ *              différentes : le premier l'emporte, signalé dans la console.
+ * Aperçu     : dans un nuancier, un élément imbriqué dans un élément de la
+ *              même couche est un aperçu : sa couleur n'est pas lue, le script
+ *              lui donne la teinte de son rang (1 pour le premier niveau
+ *              d'imbrication, 2 pour le suivant…). L'aperçu du nuancier retenu
+ *              est mis à jour à chaque dégradé, avec la confirmation ; rien
+ *              d'autre n'est modifié dans un nuancier, même sélectionné. Le
+ *              nuancier créé imbrique NIVEAUX_NUANCIER éléments par couche :
+ *              la base et ses rangs 1 à NIVEAUX_NUANCIER - 1.
+ * Choix      : demandé au lancement, après l'action, s'il existe plusieurs
+ *              nuanciers : liste triée par nom. Proposé par défaut : le
+ *              dernier nuancier choisi pour ce modèle s'il existe encore,
+ *              sinon NOM_NUANCIER, sinon le premier. Un seul nuancier : retenu
+ *              sans question. Aucun : le
+ *              script crée NOM_NUANCIER, avec un élément par couche à la
+ *              couleur par défaut ; changer ensuite la couleur de remplissage
+ *              de ces éléments, puis relancer. Pour une autre palette, dupliquer
+ *              un nuancier et renommer la copie (« Nuancier pastel »…). Retour
+ *              aux couleurs par défaut : aucun choix demandé, les teintes sont
+ *              reconnues grâce à PROP_BASES.
+ * Rangement  : les nuanciers sont rangés dans le sous-dossier
+ *              DOSSIER_NUANCIERS du dossier racine des vues, créé au besoin :
+ *              à la création, et à chaque lancement pour un nuancier rangé
+ *              ailleurs, avec la confirmation. Les éléments d'un nuancier créé
+ *              vont dans le sous-dossier DOSSIER_NUANCIERS de leur dossier
+ *              racine (Stratégie, Métier…). Les éléments d'un nuancier fait à
+ *              la main ne sont pas déplacés : ils peuvent servir ailleurs.
+ * Dernier    : le nuancier choisi dans la liste est mémorisé, par
+ *              identifiant de modèle, dans les préférences Java de
+ *              l'utilisateur (nœud jarchi-scripts/degrade-superposition), hors
+ *              du modèle, dès qu'il est choisi, même si l'application est
+ *              ensuite annulée. La vue est retrouvée par son identifiant : la
+ *              renommer ne fait pas perdre le choix, tant qu'elle reste un
+ *              nuancier.
+ * Bases      : la propriété PROP_BASES de la vue note, après un dégradé, les
+ *              couleurs de base du nuancier qui diffèrent des couleurs par
+ *              défaut, une valeur « couche=couleur ». Elle permet de
+ *              reconnaître les teintes posées avec un ancien nuancier : changer
+ *              le nuancier puis relancer remplace proprement le dégradé. Ne pas
+ *              modifier cette propriété à la main.
  * Mémoire    : avant de teinter un objet dont la couleur n'est pas une couleur
  *              du script (teinte ou couleur de la couche), le script note cette
  *              couleur dans la propriété PROP_ORIGINE de la vue, une valeur
@@ -23,7 +72,8 @@
  *              après le dégradé l'emporte : elle est conservée et remplace la
  *              couleur notée. Les entrées des objets supprimés de la vue sont
  *              purgées. Ne pas modifier cette propriété à la main.
- * Retour     : le choix « couleurs par défaut » efface le dégradé. Tout objet
+ * Retour     : le choix « couleurs par défaut » efface le dégradé et retire
+ *              PROP_BASES. Tout objet
  *              en couche qui porte une couleur du script reprend sa couleur
  *              notée dans PROP_ORIGINE, sinon la couleur par défaut d'Archi
  *              (remplissage non défini, qui suit les préférences). Une couleur
@@ -66,9 +116,12 @@
  *              - Intérieur vif : rang = niveau, compté dans la chaîne d'une
  *                même couche (voir Chaîne). Deux objets d'une même couche au
  *                même niveau ont la même couleur.
- *              Couleur de base : la couleur par défaut de la couche (COULEURS,
- *              lib). Une couleur personnalisée sur un objet de rang 1 et plus
- *              est donc remplacée, après avoir été notée (voir Mémoire).
+ *              Couleur de base : celle de la couche dans le nuancier. Une
+ *              couleur personnalisée sur un objet de rang 1 et plus est donc
+ *              remplacée, après avoir été notée (voir Mémoire). Un objet de
+ *              rang 0 sans couleur prend la couleur de base si elle diffère de
+ *              la couleur par défaut. Une couleur personnalisée égale à une
+ *              couleur de base est traitée comme une couleur du script.
  * Couleur    : au rang n (plafonné à RANG_MAX), la couleur de base garde sa
  *              teinte ; sa luminosité baisse de n × PAS_LUMINOSITE et sa
  *              saturation (chroma) monte de n × PAS_SATURATION, dans l'espace
@@ -85,9 +138,32 @@
  *              version (voir couleurAncienne) restent reconnues.
  * Limite     : les couches « autre » (regroupement, jonction) ne sont pas
  *              traitées. Si les couleurs par défaut ont été changées dans les
- *              préférences d'Archi, ajuster COULEURS dans lib/commun.js.
+ *              préférences d'Archi, les reporter dans le nuancier.
  */
 load(__DIR__ + "../lib/commun.js");
+
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(function (presentes) {
+    var manquantes = Object.keys(presentes).filter(function (n) { return presentes[n] !== "function"; });
+    if (manquantes.length === 0) return;
+    var message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+        "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+        "Aucune modification faite.";
+    console.error(message);
+    window.alert(message);
+    exit();
+})({
+    titre: typeof titre,
+    lire: typeof lire,
+    vuesSelectionnees: typeof vuesSelectionnees,
+    couche: typeof couche,
+    lirePreference: typeof lirePreference,
+    ecrirePreference: typeof ecrirePreference,
+    dossierParent: typeof dossierParent,
+    dossierRacine: typeof dossierRacine
+});
 
 var PAS_LUMINOSITE = 0.03; // baisse de luminosité OKLCH par rang
 var PAS_SATURATION = 0.03; // hausse de chroma OKLCH par rang
@@ -95,6 +171,21 @@ var RANG_MAX = 4;          // au-delà, même couleur qu'au rang RANG_MAX
 var PROP_NIVEAU = "niveau_degrade"; // propriété de l'élément qui fixe son niveau de référence
 var VALEUR_EXCLU = "exclu";         // valeur de PROP_NIVEAU qui exclut l'objet du dégradé
 var PROP_ORIGINE = "couleur_origine_degrade"; // propriété de la vue qui note les couleurs remplacées
+var PROP_BASES = "base_degrade";              // propriété de la vue qui note les couleurs de base utilisées
+var PREFIXE_NUANCIER = "Nuancier";            // début du nom des vues nuancier
+var NOM_NUANCIER = "Nuancier dégradé";        // nuancier créé s'il n'en existe aucun, proposé par défaut
+var DOSSIER_NUANCIERS = "Nuanciers";          // sous-dossier des nuanciers et de leurs éléments
+var NIVEAUX_NUANCIER = RANG_MAX + 1; // éléments imbriqués par couche dans le nuancier créé : base, rangs 1 à RANG_MAX
+// Élément créé dans le nuancier pour chaque couche : [type, libellé].
+var ELEMENTS_NUANCIER = {
+    strategie: ["capability", "Stratégie"],
+    metier: ["business-actor", "Métier"],
+    application: ["application-component", "Application"],
+    technologie: ["node", "Technologie"],
+    implementation: ["work-package", "Implémentation et migration"],
+    motivation: ["goal", "Motivation"],
+    localisation: ["location", "Localisation"]
+};
 
 function normaliser(c) {
     return c ? String(c).trim().toLowerCase() : null;
@@ -189,39 +280,217 @@ function estExclu(c) {
     return v !== null && v !== undefined && String(v).trim().toLowerCase() === VALEUR_EXCLU;
 }
 
-/** Vrai si la couleur est une teinte que ce script produit pour la couche k. */
-function estTeinte(couleur, k) {
-    var defaut = normaliser(COULEURS[k]);
-    for (var r = 1; r <= RANG_MAX; r++) {
-        if (couleur === couleurVive(defaut, r)) return true;
-    }
-    for (r = 1; r <= 5; r++) {
-        if (couleur === couleurAncienne(defaut, r)) return true;
-    }
-    return false;
+/** Couleur par défaut d'Archi pour la couche k, normalisée. */
+function defautCouche(k) {
+    return normaliser(COULEURS[k]);
 }
 
-/** Vrai si la couleur est produite par ce script : teinte ou couleur de la couche k. */
-function estCouleurScript(couleur, k) {
-    return couleur === normaliser(COULEURS[k]) || estTeinte(couleur, k);
+var cacheTeintes = {};
+/**
+ * Teintes produites à partir d'une base : { couleur : true }. Les teintes de
+ * l'ancienne version ne sont reconnues que pour une couleur par défaut, seule
+ * base qu'elle connaissait.
+ */
+function teintes(base, k) {
+    var cle = base + "|" + k;
+    if (!cacheTeintes[cle]) {
+        var m = {};
+        for (var r = 1; r <= RANG_MAX; r++) m[couleurVive(base, r)] = true;
+        if (base === defautCouche(k)) {
+            for (r = 1; r <= 5; r++) m[couleurAncienne(base, r)] = true;
+        }
+        cacheTeintes[cle] = m;
+    }
+    return cacheTeintes[cle];
 }
 
-/** Couleurs notées dans PROP_ORIGINE de la vue : { identifiant d'objet : couleur }. */
-function lireOrigines(vue) {
+/**
+ * Bases reconnues pour l'objet du nœud : couleur par défaut de sa couche,
+ * base du nuancier, base notée dans PROP_BASES de sa vue.
+ */
+function basesConnues(n) {
+    var l = [defautCouche(n.couche)];
+    [BASES[n.couche], memoires[n.vue.id].basesAvant[n.couche]].forEach(function (b) {
+        if (b && l.indexOf(b) < 0) l.push(b);
+    });
+    return l;
+}
+
+/** Vrai si la couleur est une teinte que ce script produit pour l'objet du nœud. */
+function estTeinte(couleur, n) {
+    return basesConnues(n).some(function (b) { return teintes(b, n.couche)[couleur] === true; });
+}
+
+/** Vrai si la couleur est produite par ce script pour l'objet du nœud : teinte ou base. */
+function estCouleurScript(couleur, n) {
+    return basesConnues(n).indexOf(couleur) >= 0 || estTeinte(couleur, n);
+}
+
+/** Valeurs « clé=valeur » de la propriété nom de la vue : { clé : couleur }. */
+function lireCouleurs(vue, nom) {
     var m = {};
-    (vue.prop(PROP_ORIGINE, true) || []).forEach(function (v) {
+    (vue.prop(nom, true) || []).forEach(function (v) {
         var t = String(v), i = t.indexOf("=");
         if (i > 0 && normaliser(t.slice(i + 1))) m[t.slice(0, i)] = normaliser(t.slice(i + 1));
     });
     return m;
 }
 
-/** Valeurs de PROP_ORIGINE pour un tableau de couleurs notées, dans un ordre stable. */
-function valeursOrigines(m) {
-    return Object.keys(m).sort().map(function (id) { return id + "=" + m[id]; });
+/** Valeurs « clé=couleur » d'un tableau de couleurs, dans un ordre stable. */
+function valeursCouleurs(m) {
+    return Object.keys(m).sort().map(function (cle) { return cle + "=" + m[cle]; });
 }
 
-// 1. Sélection et sens du dégradé.
+/** Vrai si la vue est un nuancier : son nom commence par PREFIXE_NUANCIER. */
+function estNuancier(v) {
+    return String(v.name).trim().toLowerCase().indexOf(PREFIXE_NUANCIER.toLowerCase()) === 0;
+}
+
+/** Vues nuancier du modèle, triées par nom. */
+function vuesNuancier() {
+    var l = [];
+    $(model).find("archimate-diagram-model").each(function (v) { if (estNuancier(v)) l.push(v); });
+    return l.sort(function (a, b) {
+        var x = String(a.name).trim(), y = String(b.name).trim();
+        return x < y ? -1 : x > y ? 1 : 0;
+    });
+}
+
+/**
+ * Nuancier choisi parmi plusieurs, mémorisé pour le prochain lancement ; arrêt
+ * si l'utilisateur annule ou saisit un numéro invalide.
+ */
+function choisirNuancier(liste) {
+    var dernier = lirePreference("degrade-superposition", model.id), defaut = 1, memorise = false;
+    liste.forEach(function (v, i) { if (v.id === dernier) { defaut = i + 1; memorise = true; } });
+    if (!memorise) liste.forEach(function (v, i) { if (String(v.name).trim() === NOM_NUANCIER) defaut = i + 1; });
+    var saisie = window.prompt("Nuancier ?\n\n" + liste.map(function (v, i) {
+        return (i + 1) + " : " + String(v.name).trim();
+    }).join("\n"), String(defaut));
+    if (saisie === null || saisie === undefined) {
+        console.log("Annulé. Aucune modification.");
+        exit();
+    }
+    var t = String(saisie).trim();
+    if (!/^\d+$/.test(t) || parseInt(t, 10) < 1 || parseInt(t, 10) > liste.length) {
+        console.error("Choix invalide : « " + t + " ». Saisir un numéro de 1 à " + liste.length + ".");
+        exit();
+    }
+    var choisi = liste[parseInt(t, 10) - 1];
+    ecrirePreference("degrade-superposition", model.id, choisi.id);
+    return choisi;
+}
+
+/**
+ * Couleurs de base lues dans le nuancier : { couche : couleur }, couleur par
+ * défaut pour une couche absente ou un élément sans couleur.
+ */
+function lireNuancier(vue) {
+    var bases = {}, lues = {};
+    Object.keys(ELEMENTS_NUANCIER).forEach(function (k) { bases[k] = defautCouche(k); });
+    if (vue) parcourirNuancier(vue, function (o, c, k, rang) {
+        if (rang > 0) return; // aperçu
+        var couleur = normaliser(lire(o, "fillColor")) || defautCouche(k);
+        if (!/^#[0-9a-f]{6}$/.test(couleur)) {
+            console.error("Nuancier : couleur « " + couleur + " » de « " + c.name + " » illisible, ignorée.");
+            return;
+        }
+        if (lues[k] === undefined) {
+            lues[k] = couleur;
+            bases[k] = couleur;
+        } else if (lues[k] !== couleur) {
+            console.error("Nuancier : couche " + k + " en double (« " + c.name + " », " + couleur +
+                ") ; la première couleur, " + lues[k] + ", est retenue.");
+        }
+    });
+    return bases;
+}
+
+/**
+ * Parcourt les éléments en couche du nuancier : rappel(objet, concept, couche,
+ * rang). Rang : 0 hors d'un élément de la même couche, sinon rang du parent + 1.
+ */
+function parcourirNuancier(vue, rappel) {
+    (function descendre(parent, chaine) {
+        $(parent).children().each(function (o) {
+            var c = lire(o, "concept"), lien = null;
+            if (c && !/-relationship$/.test(c.type) && couche(c.type) !== "autre") {
+                var k = couche(c.type);
+                lien = { couche: k, rang: chaine && chaine.couche === k ? chaine.rang + 1 : 0 };
+                rappel(o, c, k, lien.rang);
+            }
+            descendre(o, lien);
+        });
+    })(vue, null);
+}
+
+/** Aperçu à mettre à jour dans le nuancier : [[objet, teinte de son rang]]. */
+function planApercu(vue) {
+    var plan = [];
+    if (vue) parcourirNuancier(vue, function (o, c, k, rang) {
+        if (rang === 0) return;
+        var cible = couleurVive(BASES[k], rang);
+        if (normaliser(lire(o, "fillColor")) !== cible) plan.push([o, cible]);
+    });
+    return plan;
+}
+
+/**
+ * Sous-dossier DOSSIER_NUANCIERS du dossier racine qui contient l'objet ;
+ * créé si creer est vrai, sinon null s'il n'existe pas.
+ */
+function dossierNuanciers(o, creer) {
+    var racine = dossierRacine(o), trouve = null;
+    if (!racine) return null;
+    $(racine).children("folder").each(function (d) {
+        if (!trouve && String(d.name).trim() === DOSSIER_NUANCIERS) trouve = d;
+    });
+    return trouve || (creer ? racine.createFolder(DOSSIER_NUANCIERS) : null);
+}
+
+/** Vrai si l'objet est déjà rangé dans le dossier DOSSIER_NUANCIERS de son dossier racine. */
+function estRange(o) {
+    var d = dossierParent(o), cible = dossierNuanciers(o, false);
+    return !!(d && cible && d.id === cible.id);
+}
+
+/** Range l'objet dans le dossier DOSSIER_NUANCIERS de son dossier racine. */
+function ranger(o) {
+    if (!estRange(o)) dossierNuanciers(o, true).add(o);
+}
+
+/**
+ * Crée la vue nuancier : par couche, NIVEAUX_NUANCIER éléments imbriqués, la
+ * base à la couleur par défaut et les suivants à la teinte de leur rang ; une
+ * note d'emploi.
+ */
+function creerNuancier() {
+    var vue = model.createArchimateView(NOM_NUANCIER);
+    var marge = 15, entete = 30, hauteurMin = 50, largeur = 260;
+    var note = vue.createObject("note", 20, 20, 4 * (largeur + 20) - 20, 60);
+    note.text = "Couleurs de base de degrade-superposition.ajs. Changer la couleur de remplissage " +
+        "de l'élément extérieur change la base de sa couche. Les éléments imbriqués sont un aperçu " +
+        "des rangs 1, 2… : leur couleur n'est pas lue, le script la met à jour. Relancer ensuite le script.";
+    var hauteur = hauteurMin + (NIVEAUX_NUANCIER - 1) * (entete + marge);
+    Object.keys(ELEMENTS_NUANCIER).forEach(function (k, i) {
+        var parent = vue;
+        var x = 20 + (i % 4) * (largeur + 20), y = 100 + Math.floor(i / 4) * (hauteur + 20);
+        for (var r = 0; r < NIVEAUX_NUANCIER; r++) {
+            var e = model.createElement(ELEMENTS_NUANCIER[k][0],
+                "Nuancier — " + ELEMENTS_NUANCIER[k][1] + (r > 0 ? ", rang " + r : ""));
+            ranger(e);
+            var o = parent.add(e, x, y, largeur - 2 * r * marge, hauteur - r * (entete + marge));
+            o.fillColor = r === 0 ? COULEURS[k] : couleurVive(defautCouche(k), r);
+            parent = o;
+            x = marge;
+            y = entete;
+        }
+    });
+    ranger(vue);
+    return vue;
+}
+
+// 1. Sélection, sens du dégradé et nuancier.
 var vues = vuesSelectionnees();
 if (vues.length === 0) {
     console.error("Aucune vue sélectionnée. Sélectionner une vue dans l'arbre, ou un objet dans une vue.");
@@ -229,6 +498,16 @@ if (vues.length === 0) {
 }
 console.clear();
 titre("Dégradé des superpositions");
+
+vues = vues.filter(function (v) {
+    if (!estNuancier(v)) return true;
+    console.log("La vue « " + v.name + " » est un nuancier : seul son aperçu peut être mis à jour.");
+    return false;
+});
+if (vues.length === 0) {
+    console.error("Aucune vue à traiter. Sélectionner une vue qui n'est pas un nuancier.");
+    exit();
+}
 
 /** Mode saisi : "profond", "interieur" ou "defaut" ; arrêt si l'utilisateur annule. */
 function demanderMode() {
@@ -258,6 +537,18 @@ console.log("Action : " + {
     interieur: "intérieur vif (rang = niveau)",
     defaut: "retour aux couleurs par défaut"
 }[MODE]);
+
+var nuanciers = vuesNuancier();
+var A_CREER = nuanciers.length === 0;
+var A_RANGER = nuanciers.filter(function (v) { return !estRange(v); });
+var NUANCIER = MODE === "defaut" || A_CREER ? null
+    : nuanciers.length === 1 ? nuanciers[0] : choisirNuancier(nuanciers);
+var BASES = lireNuancier(NUANCIER);
+if (A_CREER) console.log("Nuancier : aucun ; « " + NOM_NUANCIER + " » sera créé avec les couleurs par défaut.");
+else if (NUANCIER) console.log("Nuancier : « " + NUANCIER.name + " ».");
+Object.keys(BASES).forEach(function (k) {
+    if (BASES[k] !== defautCouche(k)) console.log("  Base " + k + " : " + BASES[k] + " (défaut " + defautCouche(k) + ")");
+});
 
 // 2. Inventaire des objets en couche, avec leur niveau.
 var noeuds = [], invalides = [];
@@ -296,28 +587,42 @@ function parcourir(vue, parent, chaine, ancetre, prof) {
 }
 vues.forEach(function (v) { parcourir(v, v, null, null, 0); });
 
-// Couleurs notées par vue : avant (lues), apres (reconstruites par le plan, ce
-// qui purge les objets disparus).
-var origines = {};
-vues.forEach(function (v) { origines[v.id] = { vue: v, avant: lireOrigines(v), apres: {} }; });
+// Mémoire par vue. avant, apres : couleurs notées (PROP_ORIGINE), lues puis
+// reconstruites par le plan, ce qui purge les objets disparus. basesAvant,
+// basesApres : bases notées (PROP_BASES), lues puis celles du nuancier qui
+// diffèrent des couleurs par défaut ; aucune au retour aux couleurs par défaut.
+var basesNotees = {};
+if (MODE !== "defaut") {
+    Object.keys(BASES).forEach(function (k) {
+        if (BASES[k] !== defautCouche(k)) basesNotees[k] = BASES[k];
+    });
+}
+var memoires = {};
+vues.forEach(function (v) {
+    memoires[v.id] = {
+        vue: v,
+        avant: lireCouleurs(v, PROP_ORIGINE),
+        apres: {},
+        basesAvant: lireCouleurs(v, PROP_BASES),
+        basesApres: basesNotees
+    };
+});
 
 /** Couleur notée pour l'objet du nœud, null s'il n'y en a pas. */
 function origine(n) {
-    return origines[n.vue.id].avant[n.o.id] || null;
+    return memoires[n.vue.id].avant[n.o.id] || null;
 }
 
 /**
  * Cible d'un objet qui sort du dégradé, ou undefined s'il n'y a rien à
  * changer. Seul un objet qui porte une couleur du script change : il reprend
  * sa couleur notée, sinon repli. Repli null (retour par défaut) : remplissage
- * non défini. Repli couleur de la couche (rang 0, exclu) : seule une teinte
- * change. Son entrée n'est pas reprise dans PROP_ORIGINE.
+ * non défini. Repli base du nuancier : rang 0, exclu. Son entrée n'est pas
+ * reprise dans PROP_ORIGINE.
  */
 function cibleSortie(n, actuelle, repli) {
-    if (!actuelle || !estCouleurScript(actuelle, n.couche)) return undefined;
-    if (origine(n)) return origine(n);
-    if (repli === null || estTeinte(actuelle, n.couche)) return repli;
-    return undefined;
+    if (!actuelle || !estCouleurScript(actuelle, n)) return undefined;
+    return origine(n) || repli;
 }
 
 /**
@@ -356,15 +661,18 @@ function planDegrade() {
         if (!n.exclu) parRang[rang] = (parRang[rang] || 0) + 1;
         var actuelle = normaliser(lire(n.o, "fillColor"));
         var cible;
+        var base = BASES[n.couche];
         if (rang === 0 || n.exclu) {
-            cible = cibleSortie(n, actuelle, normaliser(COULEURS[n.couche]));
+            // Sans couleur, seul un rang 0 prend la base, si elle n'est pas celle d'Archi.
+            cible = !actuelle && !n.exclu && base !== defautCouche(n.couche) ? base
+                : cibleSortie(n, actuelle, base);
             if (cible === undefined) return;
         } else {
             // Couleur à noter : couleur personnalisée en place, sinon celle déjà notée.
             var notee = !actuelle ? null
-                : estCouleurScript(actuelle, n.couche) ? origine(n) : actuelle;
-            if (notee) origines[n.vue.id].apres[n.o.id] = notee;
-            cible = couleurVive(normaliser(COULEURS[n.couche]), rang);
+                : estCouleurScript(actuelle, n) ? origine(n) : actuelle;
+            if (notee) memoires[n.vue.id].apres[n.o.id] = notee;
+            cible = couleurVive(base, rang);
         }
         if (actuelle !== cible) plan.push([n.o, cible]);
     });
@@ -377,30 +685,56 @@ function planDegrade() {
 
 // 3. Plan, sans rien modifier.
 var plan = MODE === "defaut" ? planDefaut() : planDegrade();
+var apercu = MODE === "defaut" ? [] : planApercu(NUANCIER);
 
-// Vues dont PROP_ORIGINE change.
-var memoires = vues.map(function (v) { return origines[v.id]; }).filter(function (x) {
-    return valeursOrigines(x.avant).join("\n") !== valeursOrigines(x.apres).join("\n");
+/** Vrai si les deux tableaux de couleurs diffèrent. */
+function differe(a, b) {
+    return valeursCouleurs(a).join("\n") !== valeursCouleurs(b).join("\n");
+}
+
+/** Remplace les valeurs de la propriété nom de la vue par celles du tableau m. */
+function ecrireCouleurs(vue, nom, m) {
+    vue.removeProp(nom);
+    valeursCouleurs(m).forEach(function (v) { vue.prop(nom, v, true); });
+}
+
+// Vues dont PROP_ORIGINE ou PROP_BASES change.
+var aEcrire = vues.map(function (v) { return memoires[v.id]; }).filter(function (x) {
+    return differe(x.avant, x.apres) || differe(x.basesAvant, x.basesApres);
 });
 var nbNotees = 0;
-vues.forEach(function (v) { nbNotees += Object.keys(origines[v.id].apres).length; });
+vues.forEach(function (v) { nbNotees += Object.keys(memoires[v.id].apres).length; });
 
-if (plan.length === 0 && memoires.length === 0) {
+if (plan.length === 0 && apercu.length === 0 && aEcrire.length === 0 && !A_CREER && A_RANGER.length === 0) {
     console.log("Aucune couleur à changer.");
     exit();
 }
 
 // 4. Application, après confirmation.
-if (!window.confirm(plan.length + " objet(s) à recolorer dans " + vues.length + " vue(s).\n" +
-        nbNotees + " couleur(s) d'origine notée(s) après l'opération (propriété " + PROP_ORIGINE +
-        " de " + memoires.length + " vue(s) mise à jour).\n\nAppliquer ?")) {
+if (!window.confirm((A_CREER ? "Aucun nuancier : la vue « " + NOM_NUANCIER + " » sera créée avec les " +
+        "couleurs par défaut.\n\n" : "") +
+        plan.length + " objet(s) à recolorer dans " + vues.length + " vue(s).\n" +
+        (apercu.length > 0 ? apercu.length + " objet(s) d'aperçu à mettre à jour dans « " + NUANCIER.name + " ».\n" : "") +
+        (A_RANGER.length > 0 ? A_RANGER.length + " nuancier(s) à ranger dans le dossier « " + DOSSIER_NUANCIERS + " ».\n" : "") +
+        nbNotees + " couleur(s) d'origine notée(s) après l'opération (propriétés " + PROP_ORIGINE +
+        " et " + PROP_BASES + " de " + aEcrire.length + " vue(s) mises à jour).\n\nAppliquer ?")) {
     console.log("Annulé. Aucune modification.");
     exit();
 }
+A_RANGER.forEach(function (v) {
+    ranger(v);
+    console.log("Nuancier « " + v.name + " » rangé dans le dossier « " + DOSSIER_NUANCIERS + " ».");
+});
+if (A_CREER) {
+    creerNuancier();
+    console.log("Vue « " + NOM_NUANCIER + " » créée : changer la couleur de remplissage de ses éléments, puis relancer.");
+}
 plan.forEach(function (p) { p[0].fillColor = p[1]; });
-memoires.forEach(function (x) {
-    x.vue.removeProp(PROP_ORIGINE);
-    valeursOrigines(x.apres).forEach(function (v) { x.vue.prop(PROP_ORIGINE, v, true); });
+apercu.forEach(function (p) { p[0].fillColor = p[1]; });
+if (apercu.length > 0) console.log(apercu.length + " objet(s) d'aperçu mis à jour dans « " + NUANCIER.name + " ».");
+aEcrire.forEach(function (x) {
+    if (differe(x.avant, x.apres)) ecrireCouleurs(x.vue, PROP_ORIGINE, x.apres);
+    if (differe(x.basesAvant, x.basesApres)) ecrireCouleurs(x.vue, PROP_BASES, x.basesApres);
 });
 console.log(plan.length + " objet(s) recoloré(s). " + nbNotees + " couleur(s) d'origine notée(s), " +
-    memoires.length + " vue(s) avec " + PROP_ORIGINE + " mise à jour.");
+    aEcrire.length + " vue(s) avec " + PROP_ORIGINE + " ou " + PROP_BASES + " mise à jour.");

@@ -52,6 +52,28 @@
  *              « export » (oui/non) n'est plus lue : signalée dans la console.
  */
 load(__DIR__ + "../lib/commun.js");
+
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(presentes => {
+  const manquantes = Object.keys(presentes).filter(n => presentes[n] !== "function");
+  if (manquantes.length === 0) return;
+  const message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+      "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+      "Aucune modification faite.";
+  console.error(message);
+  window.alert(message);
+  exit();
+})({
+  exigerModele: typeof exigerModele,
+  lire: typeof lire,
+  nomDeFichier: typeof nomDeFichier,
+  lirePreference: typeof lirePreference,
+  ecrirePreference: typeof ecrirePreference,
+  dossierParent: typeof dossierParent
+});
+
 load(__DIR__ + "../lib/tableau.js");
 
 const PROP_EXPORT = "nom_modele_export";
@@ -121,12 +143,6 @@ function inventaire(mdl) {
   return arbre;
 }
 
-function dossierParent(o) {
-  const p = $(o).parent();
-  if (p.size() === 0) return null;
-  const d = p.first();
-  return d && d.type === "folder" ? d : null;
-}
 
 // 2. Marquage. Chaque valeur de PROP_EXPORT est découpée sur SEPARATEUR.
 // Clé de comparaison : nom normalisé, insensible à la casse.
@@ -192,12 +208,9 @@ console.log("Exports trouvés (" + trouves.length + ") : " + trouves.join(", "))
 // Dernier choix, mémorisé par modèle (identifiant du modèle) dans les
 // préférences Java de l'utilisateur : exports décochés, dossier, relations.
 // On retient les décochés : un export apparu depuis est coché par défaut.
-const Preferences = Java.type("java.util.prefs.Preferences");
-const PREFS = Preferences.userRoot().node("jarchi-scripts/export-partiel");
-
 function lireChoix() {
+  const brut = lirePreference("export-partiel", model.id);
   try {
-    const brut = PREFS.get(model.id, null);
     if (brut) return JSON.parse(brut);
   } catch (e) {
     console.log("Dernier choix illisible, ignoré : " + e);
@@ -206,17 +219,7 @@ function lireChoix() {
 }
 
 function memoriserChoix(choix) {
-  const brut = JSON.stringify(choix);
-  if (brut.length > Preferences.MAX_VALUE_LENGTH) {
-    console.log("Choix trop long pour être mémorisé (" + brut.length + " caractères).");
-    return;
-  }
-  try {
-    PREFS.put(model.id, brut);
-    PREFS.flush();
-  } catch (e) {
-    console.log("Choix non mémorisé : " + e);
-  }
+  ecrirePreference("export-partiel", model.id, JSON.stringify(choix));
 }
 
 // Fenêtre de choix, pré-remplie avec le dernier choix : exports à produire,
