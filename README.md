@@ -67,4 +67,8 @@ Le nom est sensible à la casse ; il se change dans la constante en tête du scr
   modèle ouvert), effets sur le modèle.
 - Un script qui modifie le modèle le dit dans son nom ou son en-tête.
 - Chargement d'une bibliothèque : `load(__DIR__ + "../lib/commun.js");`
+- Juste après ce chargement, un script contrôle la présence des fonctions de
+  `commun.js` qu'il appelle, et s'arrête avec un message clair si la copie de
+  la bibliothèque est trop ancienne (voir `degrade-superposition.ajs`). Mettre
+  à jour le dossier `scripts` en entier, jamais un script seul.
 - Aucun modèle `.archimate` ni export dans le dépôt.

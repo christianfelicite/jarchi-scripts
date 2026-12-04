@@ -142,6 +142,29 @@
  */
 load(__DIR__ + "../lib/commun.js");
 
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(function (presentes) {
+    var manquantes = Object.keys(presentes).filter(function (n) { return presentes[n] !== "function"; });
+    if (manquantes.length === 0) return;
+    var message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+        "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+        "Aucune modification faite.";
+    console.error(message);
+    window.alert(message);
+    exit();
+})({
+    titre: typeof titre,
+    lire: typeof lire,
+    vuesSelectionnees: typeof vuesSelectionnees,
+    couche: typeof couche,
+    lirePreference: typeof lirePreference,
+    ecrirePreference: typeof ecrirePreference,
+    dossierParent: typeof dossierParent,
+    dossierRacine: typeof dossierRacine
+});
+
 var PAS_LUMINOSITE = 0.03; // baisse de luminosité OKLCH par rang
 var PAS_SATURATION = 0.03; // hausse de chroma OKLCH par rang
 var RANG_MAX = 4;          // au-delà, même couleur qu'au rang RANG_MAX
