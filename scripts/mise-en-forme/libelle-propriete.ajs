@@ -1,0 +1,164 @@
+/*
+ * Objectif   : afficher, au-dessus du nom des objets de vue, la valeur d'une
+ *              propriété de leur concept, par le label (onglet « Label »).
+ * Prérequis  : sélectionner des objets dans une vue ouverte, ou une ou
+ *              plusieurs vues dans l'arbre du modèle (tous leurs éléments et
+ *              groupes sont alors traités, pas les connexions).
+ * Effets     : MODIFIE LES VUES, après confirmation. Le label de chaque objet
+ *              commence par ${property:<clé>}, expression native d'Archi,
+ *              suivie d'un retour à la ligne (SEPARATEUR) : le nom passe à la
+ *              fin. Affichage dynamique : une
+ *              valeur modifiée est suivie. Les concepts ne changent pas.
+ *              Compte rendu dans la console.
+ * Propriété  : choisie au lancement parmi les clés des concepts traités
+ *              (numéro ou clé). Groupe : ses propres propriétés.
+ * Label      : objet sans label : il reçoit la propriété puis ${name}.
+ *              Label existant : la propriété est ajoutée au début. Label
+ *              replié (mise-en-forme/replier-libelles.ajs) : la propriété est
+ *              ajoutée au début, dans le repli. Label qui affiche déjà la propriété :
+ *              inchangé. Relancer le script ne cumule donc rien.
+ * Sans valeur: un objet dont le concept n'a pas la propriété, ou l'a vide,
+ *              n'est pas modifié (pas de ligne vide), signalé dans la console.
+ * Retrait    : préfixer le choix de « - » (ex. -2 ou -Coût) retire la
+ *              propriété du label de tous les objets traités. Un label réduit
+ *              à ${name} est supprimé.
+ * Limites    : une clé contenant « } » ou un retour à la ligne est refusée
+ *              (elle couperait l'expression). Un objet qui n'accepte pas de
+ *              label (note, image…) est ignoré et signalé. Si la propriété
+ *              est retirée du concept plus tard, l'objet garde une ligne vide.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+var SEPARATEUR = "\n";               // inséré entre la propriété et le label existant
+var EXPRESSION_NOM = "${name}";      // label de départ d'un objet sans label
+
+/** Objet qui porte les propriétés affichées : le concept, sinon l'objet (groupe). */
+function porteur(o) {
+    return lire(o, "concept") || o;
+}
+
+/** Valeur non vide de la propriété sur le porteur de l'objet, sinon undefined. */
+function valeur(o, cle) {
+    var v;
+    try {
+        v = porteur(o).prop(cle);
+    } catch (e) {
+        return undefined;
+    }
+    return (v === null || v === undefined || String(v).trim() === "") ? undefined : String(v);
+}
+
+/** Clés des porteurs, dans l'ordre de première rencontre : [{ cle, nombre }]. */
+function clesDisponibles(objets) {
+    var cles = [], index = {};
+    objets.forEach(function (o) {
+        var vues = {};
+        var liste;
+        try {
+            liste = porteur(o).prop() || [];
+        } catch (e) {
+            liste = [];
+        }
+        for (var i = 0; i < liste.length; i++) {
+            var cle = String(liste[i]);
+            if (vues[cle]) continue;
+            vues[cle] = true;
+            if (index[cle] === undefined) {
+                index[cle] = cles.length;
+                cles.push({ cle: cle, nombre: 0 });
+            }
+            cles[index[cle]].nombre++;
+        }
+    });
+    return cles;
+}
+
+/** Choix saisi : { cle, retrait } ; arrêt si l'utilisateur annule ou saisit une clé invalide. */
+function choisirCle(cles) {
+    var liste = cles.map(function (c, i) {
+        return (i + 1) + " : " + c.cle + " (" + c.nombre + " objet(s))";
+    }).join("\n");
+    var saisie = window.prompt("Propriété à afficher au-dessus du nom (numéro ou clé).\n" +
+        "Préfixer de « - » pour la retirer du label.\n\n" +
+        (liste || "(aucune propriété sur les objets traités)"), cles.length ? "1" : "");
+    if (saisie === null || saisie === undefined) arreter("Annulé. Aucune modification.");
+    var texte = String(saisie).trim();
+    var retrait = texte.charAt(0) === "-";
+    if (retrait) texte = texte.substring(1).trim();
+    var cle = texte;
+    if (/^\d+$/.test(texte)) {
+        var n = parseInt(texte, 10);
+        if (n < 1 || n > cles.length) arreter("Numéro invalide : « " + texte + " ». Saisir un numéro de 1 à " + cles.length + ", ou une clé.");
+        cle = cles[n - 1].cle;
+    }
+    if (cle === "") arreter("Aucune propriété saisie. Aucune modification.");
+    if (/[}\r\n]/.test(cle)) arreter("Clé « " + cle + " » refusée : « } » ou retour à la ligne couperait l'expression du label.");
+    return { cle: cle, retrait: retrait };
+}
+
+/** Label attendu après ajout de l'expression ; inchangé si elle y figure déjà. */
+function labelAvecAjout(label, expression) {
+    if (label !== undefined && String(label).indexOf(expression) !== -1) return label;
+    var d = decouperRepli(label);
+    var interieur = expression + SEPARATEUR + (d.interieur === undefined ? EXPRESSION_NOM : d.interieur);
+    return d.enveloppe ? d.enveloppe + interieur + "}" : interieur;
+}
+
+/** Label attendu après retrait de l'expression ; undefined = pas de label. */
+function labelSansAjout(label, expression) {
+    if (label === undefined) return undefined;
+    var d = decouperRepli(label);
+    var interieur = d.interieur.split(expression + SEPARATEUR).join("").split(expression).join("");
+    if (d.enveloppe) return d.enveloppe + interieur + "}";
+    return (interieur === EXPRESSION_NOM || interieur === "") ? undefined : interieur;
+}
+
+console.clear();
+console.log("Libellé propriété : lancement.");
+if ($(selection).size() === 0) arreter("Sélection vide. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
+var objets = objetsDeVueCibles();
+if (objets.length === 0) arreter("Aucun élément ni groupe dans la sélection. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
+
+var choix = choisirCle(clesDisponibles(objets));
+var expression = "${property:" + choix.cle + "}";
+
+var question = choix.retrait
+    ? "Retirer la propriété « " + choix.cle + " » du label de " + objets.length + " objet(s) ?"
+    : "Afficher la propriété « " + choix.cle + " » au-dessus du nom de " + objets.length + " objet(s) ?\n" +
+      "Les objets sans valeur pour cette propriété ne sont pas modifiés.";
+if (!window.confirm(question)) {
+    console.log("Annulé. Aucune modification.");
+    exit();
+}
+
+titre((choix.retrait ? "Retrait" : "Affichage") + " de la propriété « " + choix.cle + " »");
+var modifies = 0, inchanges = 0, sansValeur = 0, ignores = 0;
+objets.forEach(function (o) {
+    var existant = lire(o, "labelExpression");
+    if (!choix.retrait && valeur(o, choix.cle) === undefined
+            && (existant === undefined || String(existant).indexOf(expression) === -1)) {
+        sansValeur++;
+        console.log("  sans valeur : " + libelleObjet(o));
+        return;
+    }
+    var attendu = choix.retrait ? labelSansAjout(existant, expression) : labelAvecAjout(existant, expression);
+    if (attendu === existant) {
+        inchanges++;
+        console.log("  déjà à jour : " + libelleObjet(o));
+        return;
+    }
+    try {
+        o.labelExpression = attendu === undefined ? "" : attendu;
+    } catch (err) {
+        // objet sans label possible : constaté par la relecture ci-dessous
+    }
+    if (lire(o, "labelExpression") === attendu) {
+        modifies++;
+        console.log("  modifié     : " + libelleObjet(o));
+    } else {
+        ignores++;
+        console.log("  ignoré      : " + libelleObjet(o) + " (pas de label possible)");
+    }
+});
+console.log(modifies + " objet(s) modifié(s), " + inchanges + " déjà à jour, " +
+    sansValeur + " sans valeur, " + ignores + " ignoré(s).");
