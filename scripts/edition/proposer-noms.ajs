@@ -1,0 +1,419 @@
+/*
+ * Objectif   : contrôler la formulation des noms des éléments et écrire, dans
+ *              leur documentation, une proposition de nom et les remarques.
+ * Prérequis  : sélectionner le modèle (tous ses éléments), un ou plusieurs
+ *              dossiers, vues ou éléments, dans l'arbre ou dans une vue
+ *              ouverte. Un objet de vue désigne son élément.
+ * Effets     : MODIFIE LE MODÈLE, après confirmation : seule la documentation
+ *              des éléments change, jamais leur nom. Compte rendu dans la
+ *              console. Refuser la confirmation laisse le modèle intact : le
+ *              script n'a alors servi que de contrôle.
+ *
+ * Proposition : bloc ajouté à la fin de la documentation, entre les lignes
+ *              « [Proposition de nom] » et « [Fin de la proposition] ». Le
+ *              reste de la documentation n'est pas touché. Relancer le script
+ *              remplace le bloc ; un nom devenu correct perd son bloc. Le nom
+ *              se corrige à la main, en reprenant la proposition ou non.
+ * Règles     : conventions de nommage en français.
+ *              Tous les éléments :
+ *              - pas de caractère invisible (copier-coller) ;
+ *              - pas de guillemets autour du nom ;
+ *              - pas d'espace au début ou à la fin, ni d'espaces répétés ;
+ *              - première lettre en majuscule ;
+ *              - pas de ponctuation finale (. ; : ,) ;
+ *              - pas de nom tout en majuscules (sigles d'un mot admis) ;
+ *              - pas de type en préfixe (« Processus : Facturer »).
+ *              Processus, fonctions, interactions, chaînes de valeur : verbe
+ *              à l'infinitif en tête (« Gérer les commandes »). Un nom qui
+ *              commence par un nom d'action (« Gestion des commandes ») reçoit
+ *              une proposition.
+ *              Événements : état atteint, nom + participe passé (« Commande
+ *              reçue »). Remarque seulement, sans proposition.
+ *              Capacités : groupe nominal (« Gestion des commandes »). Un nom
+ *              qui commence par un verbe connu reçoit une proposition.
+ *              Acteurs, rôles, objets, composants, interfaces, nœuds… :
+ *              groupe nominal, pas de verbe à l'infinitif en tête. Remarque
+ *              seulement.
+ *              Services, éléments de motivation, lots de travail, regroupements
+ *              et jonctions : règles communes seulement (jonctions exclues).
+ * Fichier    : proposer-noms-regles.js, à côté du script. Il fixe les types
+ *              de chaque famille, les préfixes de type, les noms d'action et
+ *              leur verbe, les terminaisons régulières, les faux verbes et les
+ *              petits mots. Mode d'emploi en tête du fichier. Fichier
+ *              absent, mal écrit ou incomplet : arrêt avant toute
+ *              modification, avec le motif. Le fichier fait partie du dossier
+ *              scripts : le mettre à jour écrase les règles modifiées, à
+ *              reporter.
+ * Limites    : l'infinitif et les noms d'action sont reconnus par leur
+ *              terminaison et par la table du fichier de règles : un mot rare
+ *              peut être mal reconnu. Article ajouté au jugé : « Gestion de stock »
+ *              donne « Gérer stock », avec une remarque. Relations et vues non
+ *              contrôlées.
+ */
+// Dossier du script, noté avant tout load() : après un load(), __DIR__ peut
+// désigner le dossier du fichier chargé.
+var DOSSIER_SCRIPT = String(__DIR__);
+load(__DIR__ + "../lib/commun.js");
+
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(function (presentes) {
+    var manquantes = Object.keys(presentes).filter(function (n) { return presentes[n] !== "function"; });
+    if (manquantes.length === 0) return;
+    var message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+        "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+        "Aucune modification faite.";
+    console.error(message);
+    window.alert(message);
+    exit();
+})({
+    exigerModele: typeof exigerModele,
+    titre: typeof titre,
+    lire: typeof lire,
+    arreter: typeof arreter
+});
+
+var DEBUT_BLOC = "[Proposition de nom]";
+var FIN_BLOC = "[Fin de la proposition]";
+
+// Règles : fichier à côté du script, modifiable sans toucher au code. Chargé
+// par load(), comme la bibliothèque, depuis le dossier noté au lancement.
+var FICHIER_REGLES = "proposer-noms-regles.js";
+
+/** Règles du fichier FICHIER_REGLES ; arrêt avec message si absentes ou invalides. */
+function lireRegles() {
+    var chemin = DOSSIER_SCRIPT + FICHIER_REGLES;
+    try {
+        load(chemin);
+    } catch (e) {
+        arreter("Fichier de règles illisible ou mal écrit : " + chemin + "\n" + e +
+            "\n\nVérifier guillemets, virgules et crochets, ou reprendre le fichier du dépôt. " +
+            "Aucune modification faite.");
+    }
+    var regles = typeof REGLES_PROPOSER_NOMS === "undefined" ? undefined : REGLES_PROPOSER_NOMS;
+    if (!regles || typeof regles !== "object" || Array.isArray(regles)) {
+        arreter("Fichier de règles sans table REGLES_PROPOSER_NOMS : " + chemin +
+            "\n\nReprendre le fichier du dépôt. Aucune modification faite.");
+    }
+    var listes = ["comportement", "evenement", "capacite", "structure", "prefixes_type",
+        "qualificatifs_type", "terminaisons", "non_verbes", "mots_outils"];
+    var erreurs = listes.filter(function (c) { return !Array.isArray(regles[c]); })
+        .map(function (c) { return "« " + c + " » : liste [ … ] attendue"; });
+    if (!regles.noms_action || typeof regles.noms_action !== "object" || Array.isArray(regles.noms_action)) {
+        erreurs.push("« noms_action » : table { \"nom\": \"verbe\" } attendue");
+    }
+    if (Array.isArray(regles.terminaisons) && regles.terminaisons.some(function (t) {
+        return !Array.isArray(t) || t.length !== 2;
+    })) {
+        erreurs.push("« terminaisons » : paires [\"terminaison du nom\", \"terminaison du verbe\"] attendues");
+    }
+    if (erreurs.length > 0) {
+        arreter("Fichier de règles incomplet : " + chemin + "\n- " + erreurs.join("\n- ") +
+            "\n\nAucune modification faite.");
+    }
+    return regles;
+}
+
+function echapper(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Expression qui reconnaît exactement l'un des mots de la liste. */
+function exactement(liste, drapeaux) {
+    return new RegExp("^(" + liste.map(echapper).join("|") + ")$", drapeaux);
+}
+
+/** Table mot → vrai, en minuscules. */
+function ensemble(liste) {
+    var t = {};
+    liste.forEach(function (m) { t[String(m).toLowerCase()] = true; });
+    return t;
+}
+
+var REGLES = lireRegles();
+var COMPORTEMENTS = exactement(REGLES.comportement);
+var EVENEMENTS = exactement(REGLES.evenement);
+var CAPACITES = exactement(REGLES.capacite);
+var NOMINAUX = exactement(REGLES.structure);
+// Mots placés en préfixe d'un nom pour rappeler le type, suivis de « : » ou « - ».
+var PREFIXES_TYPE = new RegExp("^(" + REGLES.prefixes_type.map(echapper).join("|") + ")" +
+    "( (" + REGLES.qualificatifs_type.map(echapper).join("|") + "))? *[:\\-–—] *(?=\\S)", "i");
+var VERBES = {};
+Object.keys(REGLES.noms_action).forEach(function (n) {
+    VERBES[n.toLowerCase()] = String(REGLES.noms_action[n]).toLowerCase();
+});
+var TERMINAISONS = REGLES.terminaisons.map(function (t) {
+    return [new RegExp(echapper(t[0]) + "$"), String(t[1])];
+});
+var MOTS_OUTILS = REGLES.mots_outils.map(function (m) { return String(m).toLowerCase(); });
+
+// Classes de lettres sans \p{…} : le moteur de jArchi peut être Nashorn (ES5).
+var LETTRE = "A-Za-zÀ-ÖØ-öø-ÿŒœ";
+var MAJ = "A-ZÀ-ÖØ-ÞŒ";
+var MIN = "a-zß-öø-ÿœ";
+var RE_INFINITIF = new RegExp("^[" + LETTRE + "]{2,}(er|ir|re|oir)$");
+var RE_MOT_MAJUSCULE = new RegExp("[" + MAJ + "]{5,}");
+var RE_NON_LETTRE = new RegExp("[^" + LETTRE + "]", "g");
+var RE_MINUSCULE_INITIALE = new RegExp("^[" + MIN + "]");
+var RE_SIGLE_INITIAL = new RegExp("^.[" + MAJ + "]");
+
+var estNonVerbe = ensemble(REGLES.non_verbes);
+
+// Verbe → premier nom d'action de la table, pour les capacités.
+var NOMS_ACTION = {};
+Object.keys(VERBES).forEach(function (n) {
+    var v = VERBES[n].replace(/^se /, "");
+    if (!NOMS_ACTION[v]) NOMS_ACTION[v] = n;
+});
+
+function majusculeInitiale(s) {
+    return s.charAt(0).toUpperCase() + s.substring(1);
+}
+
+/** Premier mot, en minuscules, sans apostrophe finale. */
+function premierMot(nom) {
+    var m = /^[^\s']+/.exec(nom);
+    return m ? m[0].toLowerCase() : "";
+}
+
+/** Vrai si le nom commence par un verbe à l'infinitif, pronominal compris. */
+function commenceParInfinitif(nom) {
+    var reste = nom.replace(/^(se |s')/i, "");
+    var mot = premierMot(reste);
+    if (NOMS_ACTION[mot]) return true;
+    return !estNonVerbe[mot] && RE_INFINITIF.test(mot);
+}
+
+/** Verbe connu en tête du nom (sans « se ») : { longueur, nomAction } ou null. */
+function verbeEnTete(nom) {
+    var bas = nom.toLowerCase();
+    var verbes = Object.keys(NOMS_ACTION).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < verbes.length; i++) {
+        var v = verbes[i];
+        if (bas.indexOf(v) === 0 && (bas.length === v.length || /[\s']/.test(bas.charAt(v.length)))) {
+            return { longueur: v.length, nomAction: NOMS_ACTION[v] };
+        }
+    }
+    return null;
+}
+
+/**
+ * Nom d'action en tête du nom : { longueur, verbe } ou null. Table d'abord
+ * (entrées de plusieurs mots comprises), puis terminaisons régulières.
+ */
+function nomAction(nom) {
+    var bas = nom.toLowerCase();
+    var cles = Object.keys(VERBES).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < cles.length; i++) {
+        var c = cles[i];
+        if (bas.indexOf(c) === 0 && (bas.length === c.length || /[\s']/.test(bas.charAt(c.length)))) {
+            return { longueur: c.length, verbe: VERBES[c] };
+        }
+    }
+    var mot = premierMot(nom);
+    if (estNonVerbe[mot]) return null;
+    for (var j = 0; j < TERMINAISONS.length; j++) {
+        if (mot.length > 6 && TERMINAISONS[j][0].test(mot)) {
+            return { longueur: mot.length, verbe: mot.replace(TERMINAISONS[j][0], TERMINAISONS[j][1]) };
+        }
+    }
+    return null;
+}
+
+/** Complément d'un nom d'action réécrit pour suivre un verbe : « des X » → « les X ». */
+function complementApresVerbe(reste) {
+    var aVerifier = false;
+    var sortie = reste.replace(/(^|\bet |\bou |, )(des |du |de la |de l'|d'une? |de |d')/gi, function (tout, avant, article) {
+        var a = article.toLowerCase();
+        var remplacement = { "des ": "les ", "du ": "le ", "de la ": "la ", "de l'": "l'", "d'un ": "un ", "d'une ": "une " }[a];
+        if (remplacement === undefined) {
+            aVerifier = true;
+            remplacement = "";
+        }
+        return avant + remplacement;
+    });
+    return { texte: sortie, aVerifier: aVerifier };
+}
+
+/** Complément d'un verbe réécrit pour suivre un nom d'action : « les X » → « des X ». */
+function complementApresNom(reste) {
+    var sortie = reste.replace(/(^|\bet |\bou |, )(les |le |la |l'|une? )/gi, function (tout, avant, article) {
+        return avant + { "les ": "des ", "le ": "du ", "la ": "de la ", "l'": "de l'", "un ": "d'un ", "une ": "d'une " }[article.toLowerCase()];
+    });
+    if (sortie === reste && reste !== "") sortie = (/^[aeiouyéèêàâîôûœh]/i.test(reste) ? "d'" : "de ") + reste;
+    return sortie;
+}
+
+/**
+ * Contrôle d'un nom : { proposition, remarques }. La proposition est le nom
+ * après les corrections automatiques ; égale au nom, rien n'a pu être corrigé.
+ */
+function controlerNom(nom, type) {
+    var remarques = [];
+    if (!nom || nom.trim() === "") return { proposition: nom, remarques: ["Nom vide : nommer l'élément."] };
+
+    // Caractères invisibles (copier-coller depuis Word, un PDF, le web) : ils
+    // empêchent de reconnaître les mots.
+    var p = nom.replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, "");
+    if (p !== nom) remarques.push("Caractère invisible à retirer (copier-coller) : retaper le nom.");
+    var espaces = p.replace(/\s+/g, " ").trim();
+    if (espaces !== p) remarques.push("Espaces en trop (début, fin ou répétés).");
+    p = espaces;
+
+    // Guillemets autour du nom, ou seulement au début ou à la fin : ils
+    // empêchent de reconnaître le premier mot.
+    var sansGuillemets = p.replace(/^["«“„]\s*/, "").replace(/\s*["»”]$/, "");
+    if (sansGuillemets !== p && sansGuillemets !== "") {
+        remarques.push("Guillemets autour du nom à retirer.");
+        p = sansGuillemets;
+    }
+
+    var sansPrefixe = p.replace(PREFIXES_TYPE, "");
+    if (sansPrefixe !== p) {
+        remarques.push("Type en préfixe : le type est déjà porté par l'élément.");
+        p = sansPrefixe;
+    }
+
+    var sansPoint = p.replace(/\s*[.;:,]+$/, "");
+    if (sansPoint !== p && !/\.\.\.$|…$/.test(p)) {
+        remarques.push("Ponctuation finale à retirer.");
+        p = sansPoint;
+    }
+
+    var mots = p.split(" ");
+    if (mots.length > 1 && p === p.toUpperCase() && RE_MOT_MAJUSCULE.test(p)) {
+        remarques.push("Nom tout en majuscules : majuscule à l'initiale seulement, sigles conservés.");
+        p = majusculeInitiale(mots.map(function (m) {
+            var bas = m.toLowerCase();
+            if (MOTS_OUTILS.indexOf(bas.replace(/'.*$/, "")) >= 0 || m.replace(RE_NON_LETTRE, "").length > 4) return bas;
+            return m;
+        }).join(" "));
+    }
+
+    // Une marque ou un sigle (« iPhone », « eCRM ») garde sa minuscule.
+    if (RE_MINUSCULE_INITIALE.test(p) && !RE_SIGLE_INITIAL.test(p)) {
+        remarques.push("Première lettre en majuscule.");
+        p = majusculeInitiale(p);
+    }
+
+    if (COMPORTEMENTS.test(type) && !commenceParInfinitif(p)) {
+        var action = nomAction(p);
+        if (action) {
+            var complement = complementApresVerbe(p.substring(action.longueur).replace(/^ /, ""));
+            p = majusculeInitiale(action.verbe) + (complement.texte ? " " + complement.texte : "");
+            remarques.push("Comportement : commencer par un verbe à l'infinitif (« Gérer les commandes »)." +
+                (complement.aVerifier ? " Article à vérifier dans la proposition." : ""));
+        } else {
+            remarques.push("Comportement : commencer par un verbe à l'infinitif (« Gérer les commandes »). Pas de proposition automatique.");
+        }
+    } else if (CAPACITES.test(type) && commenceParInfinitif(p)) {
+        var pronominal = /^(se |s')/i.test(p);
+        var sansSe = p.replace(/^(se |s')/i, "");
+        var enTete = verbeEnTete(sansSe);
+        if (enTete) {
+            var reste = sansSe.substring(enTete.longueur).replace(/^ /, "");
+            p = majusculeInitiale(enTete.nomAction) + (reste ? " " + complementApresNom(reste) : "");
+            remarques.push("Capacité : groupe nominal (« Gestion des commandes »)." +
+                (pronominal ? " Verbe pronominal : proposition à vérifier." : ""));
+        } else {
+            remarques.push("Capacité : groupe nominal (« Gestion des commandes »), pas de verbe en tête. Pas de proposition automatique.");
+        }
+    } else if (EVENEMENTS.test(type) && (commenceParInfinitif(p) || nomAction(p))) {
+        remarques.push("Événement : formuler un état atteint, nom + participe passé (« Commande reçue »).");
+    } else if (NOMINAUX.test(type) && commenceParInfinitif(p)) {
+        remarques.push("Structure : groupe nominal (« Portail client »), pas de verbe à l'infinitif en tête.");
+    }
+
+    return { proposition: p, remarques: remarques };
+}
+
+/** Bloc de proposition à écrire dans la documentation ; "" si le nom est correct. */
+function blocProposition(nom, controle) {
+    if (controle.remarques.length === 0) return "";
+    var lignes = [DEBUT_BLOC];
+    if (controle.proposition !== nom) lignes.push("Nom proposé : " + controle.proposition);
+    lignes.push("Remarques :");
+    controle.remarques.forEach(function (r) { lignes.push("- " + r); });
+    lignes.push(FIN_BLOC);
+    return lignes.join("\n");
+}
+
+var BLOC_EXISTANT = new RegExp("\\s*" + echapper(DEBUT_BLOC) + "[\\s\\S]*?" + echapper(FIN_BLOC), "g");
+
+/** Documentation sans l'ancien bloc, avec le nouveau à la fin s'il y en a un. */
+function nouvelleDocumentation(doc, bloc) {
+    var base = (doc || "").replace(BLOC_EXISTANT, "").replace(/\s+$/, "");
+    if (!bloc) return base;
+    return base ? base + "\n\n" + bloc : bloc;
+}
+
+var NON_ELEMENTS = /-relationship$|^junction$|diagram|^folder$|-model$/;
+
+/** Éléments visés : sélection (modèle, dossiers, vues, éléments), sans doublon ni jonction. */
+function elementsVises() {
+    var elements = [], vus = {};
+    function ajouter(o) {
+        var e = lire(o, "concept") || o;
+        if (vus[e.id]) return;
+        if (NON_ELEMENTS.test(e.type)) return;
+        vus[e.id] = true;
+        elements.push(e);
+    }
+    $(selection).each(function (o) {
+        if (o.type === "archimate-model") $(o).find("element").each(ajouter);
+        else if (o.type === "folder" || o.type === "archimate-diagram-model") $(o).find("element").each(ajouter);
+        else ajouter(o);
+    });
+    return elements;
+}
+
+exigerModele();
+console.clear();
+titre("Formulation des noms");
+
+var elements = elementsVises();
+if (elements.length === 0) {
+    arreter("Aucun élément dans la sélection. Sélectionner le modèle, des dossiers, des vues ou des éléments.");
+}
+
+var aEcrire = [], aRetirer = [], nonConformes = 0;
+elements.sort(function (a, b) { return a.type.localeCompare(b.type) || (a.name || "").localeCompare(b.name || ""); });
+elements.forEach(function (e) {
+    var controle = controlerNom(e.name, e.type);
+    var bloc = blocProposition(e.name, controle);
+    var doc = e.documentation || "";
+    var nouvelle = nouvelleDocumentation(doc, bloc);
+    if (bloc) {
+        nonConformes++;
+        console.log(e.type + "\t« " + e.name + " »" +
+            (controle.proposition !== e.name ? " → « " + controle.proposition + " »" : ""));
+        controle.remarques.forEach(function (r) { console.log("\t- " + r); });
+    }
+    if (bloc && nouvelle !== doc) aEcrire.push({ element: e, documentation: nouvelle });
+    else if (!bloc && doc.indexOf(DEBUT_BLOC) >= 0) aRetirer.push({ element: e, documentation: nouvelle });
+});
+
+console.log("");
+console.log(elements.length + " élément(s) contrôlé(s), " + nonConformes + " à reformuler.");
+
+if (aEcrire.length + aRetirer.length === 0) {
+    console.log("Documentation déjà à jour : aucune modification.");
+    window.alert(elements.length + " élément(s) contrôlé(s), " + nonConformes +
+        " à reformuler.\nDocumentation déjà à jour : aucune modification.");
+    exit();
+}
+
+var question = elements.length + " élément(s) contrôlé(s), " + nonConformes + " à reformuler (détail dans la console).\n\n" +
+    "Modifier la documentation ?\n" +
+    "- propositions écrites ou mises à jour : " + aEcrire.length + "\n" +
+    "- propositions retirées (nom devenu correct) : " + aRetirer.length + "\n\n" +
+    "Les noms ne sont pas modifiés.";
+if (!window.confirm(question)) {
+    console.log("Annulé : aucune modification.");
+    exit();
+}
+
+aEcrire.concat(aRetirer).forEach(function (m) { m.element.documentation = m.documentation; });
+console.log("Documentation modifiée : " + aEcrire.length + " proposition(s) écrite(s), " +
+    aRetirer.length + " retirée(s).");
