@@ -5,7 +5,20 @@
  * - types : ceux de jArchi (business-process, capability…) ;
  * - erreur de syntaxe : le script s'arrête et donne la ligne fautive.
  * Ce fichier fait partie du dossier scripts : le mettre à jour écrase les
- * règles modifiées, à reporter.
+ * règles modifiées ici.
+ *
+ * Règles personnelles, conservées d'une mise à jour à l'autre : fichier
+ * <dossier personnel>/jarchi-scripts/proposer-noms-regles.js, hors du dépôt
+ * (Windows : C:\Users\<nom>\jarchi-scripts\proposer-noms-regles.js).
+ * Toutes les clés sont facultatives ; leurs entrées s'ajoutent à celles
+ * d'ici. « retirer » liste les entrées d'ici à ignorer. Exemple :
+ *
+ *   var REGLES_PROPOSER_NOMS_PERSO = {
+ *     "comportement": ["business-service"],
+ *     "noms_action": { "onboarding": "intégrer" },
+ *     "non_verbes": ["fichier"],
+ *     "retirer": { "comportement": ["value-stream"], "noms_action": ["test"] }
+ *   };
  */
 var REGLES_PROPOSER_NOMS = {
   // Types dont le nom commence par un verbe à l'infinitif (« Gérer les commandes »).
