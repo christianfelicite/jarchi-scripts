@@ -126,6 +126,30 @@ function dossierRacine(o) {
     return d;
 }
 
+// Sous-dossier du dossier racine des vues qui reçoit les vues de paramètres des
+// scripts (nuanciers, règles de nommage…). À laisser sans nom_modele_export.
+var DOSSIER_PARAMETRES = "Paramètres";
+
+/**
+ * Sous-dossier « nom » du dossier racine (Vues, Métier…) qui contient l'objet ;
+ * créé si creer est vrai, sinon null s'il n'existe pas.
+ */
+function sousDossierRacine(o, nom, creer) {
+    var racine = dossierRacine(o), trouve = null;
+    if (!racine) return null;
+    $(racine).children("folder").each(function (d) {
+        if (!trouve && String(d.name).trim() === nom) trouve = d;
+    });
+    return trouve || (creer ? racine.createFolder(nom) : null);
+}
+
+/** Vrai si l'objet est directement dans le sous-dossier « nom » de son dossier racine. */
+function estDansSousDossierRacine(o, nom) {
+    var d = dossierParent(o);
+    var parent = d ? dossierParent(d) : null;
+    return !!(d && parent && !dossierParent(parent) && String(d.name).trim() === nom);
+}
+
 /** Nom de fichier sûr, dérivé d'un libellé. */
 function nomDeFichier(libelle, extension) {
     return String(libelle).replace(/[\\\/:*?"<>|]/g, "_") + "." + extension;
