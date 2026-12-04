@@ -15,6 +15,9 @@
  *              Saisir un ou plusieurs numéros séparés par des virgules ou des
  *              espaces. Proposé par défaut : les types des objets sélectionnés
  *              dans la vue au lancement.
+ * Exclusion  : saisie précédée de « - » (ex. « -3 » ou « -3, 5 ») : tous les
+ *              objets de la vue SAUF ceux de ces types sont sélectionnés,
+ *              relations et autres objets compris.
  * Type       : celui du concept ArchiMate, pas la spécialisation. Un concept
  *              représenté plusieurs fois dans la vue l'est par chacun de ses
  *              objets : tous sont sélectionnés.
@@ -106,7 +109,11 @@ function numerosParDefaut(types, editeur) {
     return numeros.join(", ");
 }
 
-/** Types choisis par l'utilisateur ; arrêt s'il annule ou saisit un numéro invalide. */
+/**
+ * Types à sélectionner : ceux saisis, ou, si la saisie commence par « - »,
+ * tous les autres. Retourne { types, exclus } ; arrêt si l'utilisateur annule
+ * ou saisit un numéro invalide.
+ */
 function demanderTypes(types, defaut) {
     var lignes = [], categorie = -1;
     types.forEach(function (t, i) {
@@ -116,13 +123,17 @@ function demanderTypes(types, defaut) {
         }
         lignes.push("  " + (i + 1) + " : " + t.libelle + " (" + t.objets.length + ")");
     });
-    var saisie = window.prompt("Types à sélectionner (numéros séparés par des virgules) :\n\n" +
+    var saisie = window.prompt("Types à sélectionner (numéros séparés par des virgules).\n" +
+        "Précéder de « - » pour tout sélectionner sauf ces types (ex. -3, 5).\n\n" +
         lignes.join("\n"), defaut);
     if (saisie === null || saisie === undefined) {
         console.log("Annulé. Sélection inchangée.");
         exit();
     }
-    var morceaux = String(saisie).split(/[\s,;]+/).filter(function (m) { return m !== ""; });
+    var texte = String(saisie).trim();
+    var exclusion = texte.charAt(0) === "-";
+    if (exclusion) texte = texte.substring(1);
+    var morceaux = texte.split(/[\s,;]+/).filter(function (m) { return m !== ""; });
     if (morceaux.length === 0) arreter("Aucun type saisi. Sélection inchangée.");
     var choisis = [], vus = {};
     morceaux.forEach(function (m) {
@@ -135,7 +146,10 @@ function demanderTypes(types, defaut) {
             choisis.push(types[n - 1]);
         }
     });
-    return choisis;
+    if (!exclusion) return { types: choisis, exclus: [] };
+    var restants = types.filter(function (t) { return choisis.indexOf(t) === -1; });
+    if (restants.length === 0) arreter("Tous les types sont exclus : rien à sélectionner. Sélection inchangée.");
+    return { types: restants, exclus: choisis };
 }
 
 var editeur = editeurCible();
@@ -143,7 +157,8 @@ var vue = editeur.getModel();
 var types = typesDeLaVue(vue);
 if (types.length === 0) arreter("La vue « " + vue.getName() + " » est vide.");
 
-var choisis = demanderTypes(types, numerosParDefaut(types, editeur));
+var choix = demanderTypes(types, numerosParDefaut(types, editeur));
+var choisis = choix.types;
 
 var visionneuse = editeur.getGraphicalViewer();
 var registre = visionneuse.getEditPartRegistry();
@@ -161,6 +176,11 @@ visionneuse.setSelection(new StructuredSelection(parties));
 if (parties.size() > 0) visionneuse.reveal(parties.get(0));
 
 titre("Sélection par type — vue « " + vue.getName() + " »");
+if (choix.exclus.length) {
+    console.log("Exclus :");
+    choix.exclus.forEach(function (t) { console.log("  " + t.libelle + " : " + t.objets.length); });
+    console.log("Sélectionnés :");
+}
 choisis.forEach(function (t) { console.log("  " + t.libelle + " : " + t.objets.length); });
 console.log(parties.size() + " objet(s) sélectionné(s)." +
     (absents ? " " + absents + " objet(s) sans représentation dans l'éditeur, ignoré(s)." : ""));
