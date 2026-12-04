@@ -114,7 +114,6 @@ function labelSansAjout(label, expression) {
 }
 
 console.clear();
-console.log("Libellé propriété : lancement.");
 if ($(selection).size() === 0) arreter("Sélection vide. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
 var objets = objetsDeVueCibles();
 if (objets.length === 0) arreter("Aucun élément ni groupe dans la sélection. Sélectionner des objets dans une vue ouverte, ou des vues dans l'arbre du modèle.");
