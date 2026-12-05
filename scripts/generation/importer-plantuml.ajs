@@ -1,0 +1,806 @@
+/*
+ * Objectif   : importer un diagramme PlantUML ArchiMate : créer ses éléments
+ *              et relations dans le modèle, et une vue qui les montre.
+ * Prérequis  : un modèle ouvert et sélectionné. Le fichier PlantUML (UTF-8)
+ *              est choisi au lancement.
+ * Effets     : MODIFIE LE MODÈLE, après confirmation. Crée une vue nouvelle,
+ *              nommée d'après le titre du diagramme (« title »), à défaut le
+ *              nom donné à « @startuml », à défaut le nom du fichier. Une vue
+ *              existante du même nom n'est pas touchée. Annulable en une fois
+ *              par Édition > Annuler (Ctrl+Z).
+ * Syntaxes   : - macros de la bibliothèque standard PlantUML
+ *                (!include <archimate/Archimate>) : Business_Actor(alias,
+ *                "Nom"), Application_Component(…), Technology_Node(…),
+ *                Motivation_Goal(…), Strategy_Capability(…),
+ *                Implementation_WorkPackage(…), Physical_Equipment(…),
+ *                Other_Location(…), Grouping(…), Group(…),
+ *                Junction_And(…), Junction_Or(…) ;
+ *                relations Rel_<Type>(source, cible, "nom") : Composition,
+ *                Aggregation, Assignment, Realization, Serving, Access
+ *                (_r, _w, _rw), Influence, Triggering, Flow, Specialization,
+ *                Association (_dir), avec ou sans suffixe _Up, _Down,
+ *                _Left, _Right ;
+ *              - mot-clé natif : archimate #Business "Nom" as alias
+ *                <<business-actor>>, et rectangle, package, frame, folder,
+ *                card (groupe visuel, ou élément si le stéréotype est un
+ *                type ArchiMate, ex. <<grouping>>) ;
+ *              - flèches natives entre alias : a --> b : nom. « *-- »
+ *                composition, « o-- » agrégation, « --|> » spécialisation,
+ *                « ..|> » réalisation, toute autre flèche association
+ *                (orientée si elle a une pointe).
+ *              Imbrication par accolades : { … } après une déclaration.
+ *              « !include fichier » local : contenu inséré ; bibliothèque
+ *              standard (<…>) et adresses web : ignorées.
+ * Réutilisation : un élément du modèle de même type et de même nom est
+ *              réutilisé au lieu d'être dupliqué ; de même une relation de
+ *              même type, mêmes extrémités, même nom (et même type d'accès).
+ *              Relancer l'import ne duplique que la vue et les jonctions :
+ *              une jonction n'a pas de nom, elle est toujours créée.
+ * Disposition : en couches, dans chaque conteneur : la cible d'une relation
+ *              sous sa source (« -up- » ou _Up : au-dessus ; flèche à un seul
+ *              tiret, _Left, _Right : sans contrainte), ordre de déclaration
+ *              dans une couche. « left to right direction » : couches en
+ *              colonnes. Les positions PlantUML ne sont pas reproduites.
+ * Ignoré     : mise en forme (skinparam, couleurs, sprites), notes,
+ *              légendes, macros définies dans le fichier (!define,
+ *              !procedure). Toute ligne non reconnue est listée dans la
+ *              console avec son numéro ; l'import continue sans elle.
+ *              Une relation interdite par ArchiMate entre les types
+ *              concernés n'est pas créée ; c'est signalé.
+ * Limite     : seul le premier diagramme du fichier (@startuml … @enduml)
+ *              est lu. L'imbrication est visuelle : elle ne crée aucune
+ *              relation.
+ */
+load(__DIR__ + "../lib/commun.js");
+
+// Contrôle de lib/commun.js : une copie plus ancienne que ce script n'a pas
+// toutes les fonctions qu'il appelle. Le contrôle ne peut pas être dans la
+// bibliothèque, puisque c'est elle qui peut être ancienne.
+(function (presentes) {
+    var manquantes = Object.keys(presentes).filter(function (n) { return presentes[n] !== "function"; });
+    if (manquantes.length === 0) return;
+    var message = "lib/commun.js n'est pas à jour : il y manque " + manquantes.join(", ") + ".\n\n" +
+        "Mettre à jour tout le dossier scripts, bibliothèques comprises, et pas seulement ce script. " +
+        "Aucune modification faite.";
+    console.error(message);
+    window.alert(message);
+    exit();
+})({
+    exigerModele: typeof exigerModele,
+    arreter: typeof arreter,
+    titre: typeof titre,
+    lire: typeof lire
+});
+
+var Files = Java.type("java.nio.file.Files");
+var Paths = Java.type("java.nio.file.Paths");
+var UTF_8 = Java.type("java.nio.charset.StandardCharsets").UTF_8;
+
+// Dimensions de la vue produite, en pixels.
+var TAILLE_ELEMENT = { w: 120, h: 55 };
+var TAILLE_JONCTION = { w: 15, h: 15 };
+var ECART_COUCHES = 50;   // entre deux couches
+var ECART_VOISINS = 30;   // entre deux objets d'une même couche
+var MARGE_VUE = 20;       // bord de la vue
+var MARGE_CONTENEUR = 15; // bord intérieur d'un conteneur
+var ENTETE_CONTENEUR = 25; // place du nom en haut d'un conteneur
+
+// Types d'éléments jArchi.
+var TYPES_ELEMENTS = [
+    "business-actor", "business-role", "business-collaboration", "business-interface", "business-process",
+    "business-function", "business-interaction", "business-event", "business-service", "business-object",
+    "contract", "representation", "product",
+    "application-component", "application-collaboration", "application-interface", "application-function",
+    "application-interaction", "application-process", "application-event", "application-service", "data-object",
+    "node", "device", "system-software", "technology-collaboration", "technology-interface", "path",
+    "communication-network", "technology-function", "technology-process", "technology-interaction",
+    "technology-event", "technology-service", "artifact",
+    "equipment", "facility", "distribution-network", "material",
+    "stakeholder", "driver", "assessment", "goal", "outcome", "principle", "requirement", "constraint",
+    "meaning", "value",
+    "resource", "capability", "value-stream", "course-of-action",
+    "work-package", "deliverable", "implementation-event", "plateau", "gap",
+    "location", "grouping", "junction"
+];
+// Clé sans tiret ni casse → type : « WorkPackage », « workpackage » et
+// « work-package » désignent le même type.
+var TYPE_PAR_CLE = {};
+TYPES_ELEMENTS.forEach(function (t) { TYPE_PAR_CLE[t.replace(/-/g, "")] = t; });
+
+// Préfixes de couche des stéréotypes (<<business-actor>>) et des macros
+// (Business_Actor), et couleurs natives (#Business) qui en tiennent lieu.
+var COUCHES_PLANTUML = ["business", "application", "technology", "physical", "motivation",
+    "strategy", "implementation", "other"];
+
+var RELATIONS = {
+    composition: "composition-relationship",
+    aggregation: "aggregation-relationship",
+    assignment: "assignment-relationship",
+    realization: "realization-relationship",
+    realisation: "realization-relationship",
+    serving: "serving-relationship",
+    usedby: "serving-relationship",
+    access: "access-relationship",
+    influence: "influence-relationship",
+    triggering: "triggering-relationship",
+    flow: "flow-relationship",
+    specialization: "specialization-relationship",
+    specialisation: "specialization-relationship",
+    association: "association-relationship"
+};
+var ACCES = { r: "read", w: "write", rw: "readwrite" };
+// Sens de placement d'une relation : bas (cible sous la source), haut, aucun.
+var SENS_SUFFIXE = { up: "haut", down: "bas", left: "aucun", right: "aucun" };
+var SENS_FLECHE = { up: "haut", u: "haut", down: "bas", d: "bas", left: "aucun", l: "aucun", right: "aucun", r: "aucun" };
+
+// Mots-clés natifs qui déclarent un objet.
+var MOTS_CLES = /^(archimate|rectangle|package|frame|folder|card)\b\s*(.*)$/i;
+
+// Lignes sans effet sur le modèle : mise en forme, commentaires, directives.
+var SANS_EFFET = /^(@startuml|@enduml|'|!|skinparam\b|hide\b|show\b|scale\b|caption\b|sprite\b|top to bottom direction\b|allowmixing\b|newpage\b)/i;
+
+// ---------------------------------------------------------------------------
+// Lecture du fichier
+
+/**
+ * Lignes du premier diagramme du fichier, inclusions locales insérées :
+ * [{ texte, origine: "fichier:ligne" }]. Inclusion introuvable : signalée.
+ */
+function lireDiagramme(chemin, signaler) {
+    var lignes = [], dejaInclus = {};
+
+    function lireFichier(p) {
+        var texte = String(Files.readString(p, UTF_8)).replace(/^﻿/, "");
+        return texte.split(/\r?\n/);
+    }
+
+    function ajouter(p, principal) {
+        var brutes = lireFichier(p), nom = String(p.getFileName());
+        var debut = 0, fin = brutes.length;
+        for (var i = 0; i < brutes.length; i++) {
+            if (/^\s*@start/i.test(brutes[i])) { debut = i; break; }
+        }
+        for (var j = debut + 1; j < brutes.length; j++) {
+            if (/^\s*@end/i.test(brutes[j])) { fin = j + 1; break; }
+        }
+        if (principal) {
+            for (var k = fin; k < brutes.length; k++) {
+                if (/^\s*@start/i.test(brutes[k])) {
+                    signaler(nom + ":" + (k + 1), "diagramme suivant du fichier non lu");
+                    break;
+                }
+            }
+        }
+        for (var n = debut; n < fin; n++) {
+            var origine = nom + ":" + (n + 1);
+            var m = /^\s*!include(?:_once|_many)?\s+(.+?)\s*$/i.exec(brutes[n]);
+            if (m && !/^</.test(m[1]) && !/^https?:/i.test(m[1])) {
+                var cible = p.getParent().resolve(m[1].replace(/!\w+$/, "")).normalize();
+                var cle = String(cible);
+                if (dejaInclus[cle]) continue;
+                if (!Files.isRegularFile(cible)) {
+                    signaler(origine, "fichier inclus introuvable : " + cle);
+                    continue;
+                }
+                dejaInclus[cle] = true;
+                ajouter(cible, false);
+                continue;
+            }
+            lignes.push({ texte: brutes[n], origine: origine });
+            if (rangOrigine[origine] === undefined) rangOrigine[origine] = Object.keys(rangOrigine).length;
+        }
+    }
+
+    var p = Paths.get(chemin).toAbsolutePath();
+    dejaInclus[String(p)] = true;
+    ajouter(p, true);
+    return lignes;
+}
+
+// ---------------------------------------------------------------------------
+// Analyse
+
+/** Arguments d'une macro, virgules entre guillemets ou parenthèses ignorées. */
+function argumentsMacro(texte) {
+    var args = [], courant = "", guillemets = false, profondeur = 0;
+    for (var i = 0; i < texte.length; i++) {
+        var c = texte.charAt(i);
+        if (c === '"') guillemets = !guillemets;
+        else if (!guillemets && c === "(") profondeur++;
+        else if (!guillemets && c === ")") profondeur--;
+        if (c === "," && !guillemets && profondeur === 0) {
+            args.push(courant);
+            courant = "";
+        } else {
+            courant += c;
+        }
+    }
+    if (courant.trim() !== "" || args.length > 0) args.push(courant);
+    return args.map(function (a) { return texteSimple(a.trim().replace(/^\$\w+\s*=\s*/, "")); });
+}
+
+/** Texte sans guillemets ; « \n » de PlantUML remplacé par une espace. */
+function texteSimple(s) {
+    var t = String(s).trim();
+    if (/^".*"$/.test(t)) t = t.substring(1, t.length - 1);
+    return t.replace(/\\n/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Type jArchi d'après une couche PlantUML (peut être vide) et un nom de type, null si inconnu. */
+function typeElement(couchePlantuml, nom) {
+    var cle = String(nom).toLowerCase().replace(/[-_\s]/g, "");
+    var prefixe = couchePlantuml ? String(couchePlantuml).toLowerCase() : "";
+    return (prefixe && TYPE_PAR_CLE[prefixe + cle]) || TYPE_PAR_CLE[cle] || null;
+}
+
+/** Type jArchi d'un stéréotype (<<business-actor>>, <<goal>>…), couleur native en appoint. */
+function typeStereotype(stereotype, couleur) {
+    var s = String(stereotype).toLowerCase().trim();
+    for (var i = 0; i < COUCHES_PLANTUML.length; i++) {
+        var c = COUCHES_PLANTUML[i];
+        if (s.indexOf(c + "-") === 0) return typeElement(c, s.substring(c.length + 1));
+    }
+    return typeElement(couleur || "", s);
+}
+
+/**
+ * Déclaration par macro de la bibliothèque standard :
+ * { alias, nom, genre, type, junction } ; null si la ligne n'en est pas une ;
+ * { erreur } si la macro est inconnue.
+ */
+function declarationMacro(t) {
+    var m = /^\$?([A-Za-z]+(?:_[A-Za-z]+)*)\s*\((.*)\)\s*(\{)?$/.exec(t);
+    if (!m || /^Rel_/i.test(m[1])) return null;
+    var macro = m[1], args = argumentsMacro(m[2]);
+    if (!args[0]) return { erreur: "macro sans alias : " + macro };
+    var d = { alias: args[0], nom: args[1] || args[0], genre: "element", ouvre: !!m[3] };
+    var bas = macro.toLowerCase();
+    if (bas === "group") {
+        d.genre = "groupe";
+    } else if (bas === "junction" || bas === "junction_and" || bas === "other_junction") {
+        d.type = "junction";
+        d.nom = args[1] || "";
+    } else if (bas === "junction_or") {
+        d.type = "junction";
+        d.jonctionOu = true;
+        d.nom = args[1] || "";
+    } else {
+        var i = macro.indexOf("_");
+        d.type = i < 0 ? typeElement("", macro) : typeElement(macro.substring(0, i), macro.substring(i + 1));
+        if (!d.type) return { erreur: "macro inconnue : " + macro };
+    }
+    return d;
+}
+
+/** Déclaration par mot-clé natif (archimate, rectangle…), mêmes retours que declarationMacro. */
+function declarationNative(t) {
+    var m = MOTS_CLES.exec(t);
+    if (!m) return null;
+    var motCle = m[1].toLowerCase(), reste = m[2];
+    var ouvre = /\{\s*$/.test(reste);
+    reste = reste.replace(/\{\s*$/, "");
+    var stereotypes = [], couleur = "";
+    reste = reste.replace(/<<\s*([^>]+?)\s*>>/g, function (x, s) { stereotypes.push(s); return " "; });
+    reste = reste.replace(/(^|\s)#(\w+)/g, function (x, e, c) { if (!couleur) couleur = c; return " "; }).trim();
+
+    var n = /^("[^"]*"|\S+)(?:\s+as\s+("[^"]*"|\S+))?$/i.exec(reste);
+    if (!n) return { erreur: "déclaration illisible" };
+    var a = n[1], b = n[2], alias, nom;
+    if (b === undefined) { alias = texteSimple(a); nom = alias; }
+    else if (/^"/.test(b) && !/^"/.test(a)) { alias = a; nom = texteSimple(b); }
+    else { nom = texteSimple(a); alias = texteSimple(b); }
+
+    var d = { alias: alias, nom: nom || alias, genre: "element", ouvre: ouvre };
+    var type = null;
+    stereotypes.forEach(function (s) { type = type || typeStereotype(s, couleur.toLowerCase()); });
+    if (type) {
+        d.type = type;
+    } else if (motCle === "archimate") {
+        return { erreur: "type ArchiMate inconnu" + (stereotypes.length ? " : <<" + stereotypes.join(">> <<") + ">>" : " (aucun stéréotype)") };
+    } else {
+        d.genre = "groupe";
+    }
+    return d;
+}
+
+/** Relation par macro Rel_… : { source, cible, type, nom, sens, acces, oriente } ; null ; { erreur }. */
+function relationMacro(t) {
+    var m = /^\$?Rel_([A-Za-z_]+)\s*\((.*)\)\s*$/i.exec(t);
+    if (!m) return null;
+    var parties = m[1].split("_"), base = parties[0].toLowerCase();
+    var r = { type: RELATIONS[base], sens: "bas" };
+    if (!r.type) return { erreur: "relation inconnue : Rel_" + m[1] };
+    for (var i = 1; i < parties.length; i++) {
+        var p = parties[i].toLowerCase();
+        if (SENS_SUFFIXE[p]) r.sens = SENS_SUFFIXE[p];
+        else if (base === "access" && ACCES[p]) r.acces = ACCES[p];
+        else if (base === "association" && p === "dir") r.oriente = true;
+        else return { erreur: "suffixe inconnu « " + parties[i] + " » dans Rel_" + m[1] };
+    }
+    var args = argumentsMacro(m[2]);
+    if (!args[0] || !args[1]) return { erreur: "relation sans source ou sans cible" };
+    r.source = { alias: args[0] };
+    r.cible = { alias: args[1] };
+    r.nom = args[2] || "";
+    return r;
+}
+
+/** Relation par flèche native (a --> b : nom), mêmes retours que relationMacro. */
+function relationFleche(t) {
+    var ref = '("[^"]+"|[A-Za-z_][\\w.]*)';
+    var m = new RegExp("^" + ref + "\\s*([<*o|+#x^]*[-.]+(?:\\[[^\\]]*\\])?(?:(?:up|down|left|right|u|d|l|r)[-.]+)?[-.]*[>*o|+#x^]*)\\s*" +
+        ref + "\\s*(?::\\s*(.*))?$", "i").exec(t);
+    if (!m) return null;
+    var fleche = m[2].replace(/\[[^\]]*\]/g, "");
+    var direction = /[-.](up|down|left|right|u|d|l|r)[-.]/i.exec(fleche);
+    var trait = fleche.replace(/[-.](up|down|left|right|u|d|l|r)(?=[-.])/i, "-").replace(/[^-.]/g, "");
+    var avant = /^[<*o|+#x^]*/.exec(fleche)[0], apres = /[>*o|+#x^]*$/.exec(fleche)[0];
+    var ref1 = m[1], ref2 = m[3];
+
+    var r = { nom: texteSimple(m[4] || ""), sens: "bas" };
+    if (direction) r.sens = SENS_FLECHE[direction[1].toLowerCase()];
+    else if (trait.length === 1) r.sens = "aucun"; // un seul tiret : côte à côte
+
+    var inverse = false; // vrai si la source est à droite de la flèche
+    if (avant.indexOf("<|") >= 0 || apres.indexOf("|>") >= 0) {
+        r.type = trait.indexOf(".") >= 0 ? "realization-relationship" : "specialization-relationship";
+        inverse = avant.indexOf("<|") >= 0;
+    } else if (avant.indexOf("*") >= 0 || apres.indexOf("*") >= 0) {
+        r.type = "composition-relationship";
+        inverse = apres.indexOf("*") >= 0;
+    } else if (avant.indexOf("o") >= 0 || apres.indexOf("o") >= 0) {
+        r.type = "aggregation-relationship";
+        inverse = apres.indexOf("o") >= 0;
+    } else {
+        r.type = "association-relationship";
+        r.oriente = avant.indexOf("<") >= 0 || apres.indexOf(">") >= 0;
+        inverse = avant.indexOf("<") >= 0 && apres.indexOf(">") < 0;
+        r.native = true;
+    }
+    if (inverse) {
+        var x = ref1; ref1 = ref2; ref2 = x;
+        r.sens = r.sens === "haut" ? "bas" : r.sens === "bas" ? "haut" : r.sens;
+    }
+    r.source = /^"/.test(ref1) ? { nom: texteSimple(ref1) } : { alias: ref1 };
+    r.cible = /^"/.test(ref2) ? { nom: texteSimple(ref2) } : { alias: ref2 };
+    return r;
+}
+
+/**
+ * Analyse des lignes : arbre des objets déclarés, relations, nom de la vue,
+ * sens de la disposition. Lignes non reconnues : signalées.
+ */
+function analyser(lignes, signaler) {
+    var res = {
+        racine: { genre: "racine", enfants: [], parent: null },
+        noeuds: {}, ordre: [], relations: [],
+        titre: null, nomDiagramme: null, gaucheDroite: false
+    };
+    var pile = [res.racine];   // conteneurs ouverts ; null pour un bloc transparent
+    var finBloc = null;        // fin attendue d'un bloc ignoré (note, légende…)
+    var profondeurIgnoree = 0; // accolades d'un bloc ignoré (skinparam { … })
+    var precedent = null;      // objet déclaré à la ligne précédente, pour un « { » seul
+    var commentaire = false;
+
+    function conteneur() {
+        for (var i = pile.length - 1; i >= 0; i--) if (pile[i]) return pile[i];
+        return res.racine;
+    }
+
+    lignes.forEach(function (l) {
+        var t = l.texte.trim();
+        if (commentaire) {
+            if (/'\/\s*$/.test(t)) commentaire = false;
+            return;
+        }
+        if (/^\/'/.test(t)) {
+            if (!/'\/\s*$/.test(t.substring(2))) commentaire = true;
+            return;
+        }
+        if (finBloc) {
+            if (finBloc.test(t)) finBloc = null;
+            return;
+        }
+        if (profondeurIgnoree > 0) {
+            profondeurIgnoree += (t.match(/\{/g) || []).length - (t.match(/\}/g) || []).length;
+            return;
+        }
+        if (t === "") return;
+
+        var m;
+        if ((m = /^@startuml\s+(.+)$/i.exec(t))) { res.nomDiagramme = texteSimple(m[1]); return; }
+        if (/^left to right direction\b/i.test(t)) { res.gaucheDroite = true; return; }
+        if (/^(skinparam|style)\b.*\{\s*$/i.test(t) || /^<style>/i.test(t)) {
+            if (/^<style>/i.test(t)) finBloc = /^<\/style>/i;
+            else profondeurIgnoree = 1;
+            return;
+        }
+        if (SANS_EFFET.test(t)) return;
+        if ((m = /^title\b\s*(.*)$/i.exec(t))) {
+            if (m[1].trim() === "") finBloc = /^end\s*title$/i;
+            else res.titre = texteSimple(m[1]);
+            return;
+        }
+        if (/^legend\b/i.test(t)) { finBloc = /^end\s*legend$/i; return; }
+        if ((m = /^(header|footer)\b\s*(.*)$/i.exec(t))) {
+            if (m[2].trim() === "") finBloc = new RegExp("^end\\s*" + m[1] + "$", "i");
+            return;
+        }
+        if (/^[rh]?note\b/i.test(t)) {
+            // Une ligne : « note … : texte » ou « note "texte" as N1 » ; sinon jusqu'à « end note ».
+            if (!/:/.test(t) && !/"/.test(t)) finBloc = /^end\s*[rh]?note$/i;
+            return;
+        }
+        if (/^together\s*\{$/i.test(t)) { pile.push(null); precedent = null; return; }
+        if (t === "}") {
+            if (pile.length > 1) pile.pop();
+            else signaler(l.origine, "accolade fermante sans ouvrante");
+            precedent = null;
+            return;
+        }
+        if (t === "{") {
+            pile.push(precedent || null);
+            precedent = null;
+            return;
+        }
+
+        var d = declarationMacro(t) || declarationNative(t);
+        if (d && d.erreur) { signaler(l.origine, d.erreur + " — " + t); precedent = null; return; }
+        if (d) {
+            var parent = conteneur();
+            if (res.noeuds[d.alias]) {
+                signaler(l.origine, "alias « " + d.alias + " » déjà déclaré : seconde déclaration ignorée");
+                if (d.ouvre) pile.push(res.noeuds[d.alias]);
+                precedent = null;
+                return;
+            }
+            d.enfants = [];
+            d.parent = parent;
+            d.origine = l.origine;
+            parent.enfants.push(d);
+            res.noeuds[d.alias] = d;
+            res.ordre.push(d);
+            if (d.ouvre) pile.push(d);
+            precedent = d.ouvre ? null : d;
+            return;
+        }
+        precedent = null;
+
+        var r = relationMacro(t) || relationFleche(t);
+        if (r && r.erreur) { signaler(l.origine, r.erreur + " — " + t); return; }
+        if (r) {
+            r.origine = l.origine;
+            res.relations.push(r);
+            return;
+        }
+        signaler(l.origine, "ligne non reconnue — " + t);
+    });
+    if (pile.length > 1) signaler("fin du diagramme", (pile.length - 1) + " accolade(s) non fermée(s)");
+    return res;
+}
+
+// ---------------------------------------------------------------------------
+// Résolution dans le modèle
+
+/** Éléments du modèle par « type|nom ». */
+function indexerModele() {
+    var index = {};
+    $("*").each(function (o) {
+        if (!TYPE_PAR_CLE[String(o.type).replace(/-/g, "")]) return;
+        var cle = o.type + "|" + String(lire(o, "name") || "").trim();
+        (index[cle] = index[cle] || []).push(o);
+    });
+    return index;
+}
+
+/** Vrai si ArchiMate permet la relation ; vrai aussi si jArchi ne permet pas de le vérifier. */
+function relationPermise(type, typeSource, typeCible) {
+    try {
+        if (typeof $.model.isAllowedRelationship !== "function") return true;
+        return $.model.isAllowedRelationship(type, typeSource, typeCible) !== false;
+    } catch (e) {
+        return true; // jArchi tranchera au moment de la création
+    }
+}
+
+/** Relation existante du modèle de mêmes type, extrémités, nom et accès ; null sinon. */
+function relationExistante(r, source, cible) {
+    var trouvee = null;
+    $(source).outRels(r.type).each(function (x) {
+        if (trouvee || x.target.id !== cible.id) return;
+        if (String(lire(x, "name") || "").trim() !== r.nom) return;
+        if (r.acces && lire(x, "accessType") !== r.acces) return;
+        trouvee = x;
+    });
+    return trouvee;
+}
+
+/**
+ * Plan d'import : pour chaque élément déclaré, l'élément existant réutilisé
+ * ou l'élément à créer (partagé entre déclarations de même type et nom) ;
+ * relations à créer ou réutilisées ; relations rejetées, signalées.
+ */
+function planifier(analyse, signaler) {
+    var index = indexerModele();
+    var plan = { aCreer: [], reutilises: 0, relations: [], relationsACreer: 0, relationsReutilisees: 0, groupes: 0 };
+    var nouveaux = {};
+    var parNom = {};
+
+    analyse.ordre.forEach(function (d) {
+        if (d.genre === "groupe") { plan.groupes++; return; }
+        var cle = d.type + "|" + d.nom;
+        parNom[d.nom] = parNom[d.nom] || d;
+        if (d.type !== "junction" && index[cle]) {
+            d.concept = index[cle][0];
+            plan.reutilises++;
+            if (index[cle].length > 1) signaler(d.origine, index[cle].length + " éléments « " + d.nom + " » [" + d.type + "] dans le modèle : le premier est réutilisé");
+            return;
+        }
+        var cleNouveau = d.type === "junction" ? "jonction|" + d.alias : cle;
+        if (nouveaux[cleNouveau]) {
+            signaler(d.origine, "« " + d.nom + " » [" + d.type + "] déjà déclaré sous l'alias « " + nouveaux[cleNouveau].alias + " » : un seul élément, dessiné deux fois");
+        } else {
+            nouveaux[cleNouveau] = { type: d.type, nom: d.nom, alias: d.alias, jonctionOu: !!d.jonctionOu, element: null };
+            plan.aCreer.push(nouveaux[cleNouveau]);
+        }
+        d.nouveau = nouveaux[cleNouveau];
+    });
+
+    var flechesNatives = 0, relationsVues = {};
+    analyse.relations.forEach(function (r) {
+        function resoudre(ref) {
+            return ref.alias !== undefined ? analyse.noeuds[ref.alias] || parNom[ref.alias] : parNom[ref.nom];
+        }
+        function libelle(ref) { return ref.alias !== undefined ? ref.alias : "\"" + ref.nom + "\""; }
+        var s = resoudre(r.source), c = resoudre(r.cible);
+        if (!s || !c) {
+            signaler(r.origine, "relation ignorée : " + (!s ? libelle(r.source) : libelle(r.cible)) + " n'est pas déclaré");
+            return;
+        }
+        if (s.genre !== "element" || c.genre !== "element") {
+            signaler(r.origine, "relation ignorée : un groupe visuel ne peut pas être relié (" + (s.genre !== "element" ? s.alias : c.alias) + ")");
+            return;
+        }
+        if (!relationPermise(r.type, s.type, c.type)) {
+            signaler(r.origine, "relation interdite par ArchiMate : " + r.type.replace(/-relationship$/, "") +
+                " de " + s.type + " vers " + c.type + " (" + s.nom + " → " + c.nom + ")");
+            return;
+        }
+        if (r.native) flechesNatives++;
+        r.noeudSource = s;
+        r.noeudCible = c;
+        if (s.concept && c.concept) r.concept = relationExistante(r, s.concept, c.concept);
+        var cle = [r.type, r.nom, r.acces || "", !!r.oriente,
+            s.concept ? s.concept.id : "n" + plan.aCreer.indexOf(s.nouveau),
+            c.concept ? c.concept.id : "n" + plan.aCreer.indexOf(c.nouveau)].join("|");
+        if (r.concept) {
+            if (!relationsVues[cle]) plan.relationsReutilisees++;
+        } else if (relationsVues[cle]) {
+            r.memeQue = relationsVues[cle];
+        } else {
+            plan.relationsACreer++;
+        }
+        relationsVues[cle] = relationsVues[cle] || r;
+        plan.relations.push(r);
+    });
+    plan.flechesNatives = flechesNatives;
+    return plan;
+}
+
+// ---------------------------------------------------------------------------
+// Disposition
+
+/** Enfant direct de c qui contient (ou est) le nœud d, null si d n'est pas sous c. */
+function enfantContenant(c, d) {
+    while (d && d.parent !== c) d = d.parent;
+    return d || null;
+}
+
+/**
+ * Couche de chaque enfant du conteneur : plus long chemin dans le graphe des
+ * relations entre enfants (relation vers un descendant comptée pour l'enfant
+ * qui le contient). Cycle rompu au premier enfant déclaré.
+ */
+function couches(c, relations) {
+    var n = c.enfants.length, rang = {}, suivants = {}, entrants = {};
+    c.enfants.forEach(function (e, i) { e.indice = i; rang[i] = 0; suivants[i] = []; entrants[i] = 0; });
+    relations.forEach(function (r) {
+        if (r.sens === "aucun") return;
+        var a = enfantContenant(c, r.noeudSource), b = enfantContenant(c, r.noeudCible);
+        if (!a || !b || a === b) return;
+        if (r.sens === "haut") { var x = a; a = b; b = x; }
+        suivants[a.indice].push(b.indice);
+        entrants[b.indice]++;
+    });
+    var traite = {}, file = [], restants = n;
+    function liberer() {
+        for (var i = 0; i < n; i++) if (!traite[i] && entrants[i] === 0 && file.indexOf(i) < 0) file.push(i);
+    }
+    liberer();
+    while (restants > 0) {
+        if (file.length === 0) {
+            for (var i = 0; i < n; i++) if (!traite[i]) { file.push(i); break; } // cycle
+        }
+        var k = file.shift();
+        if (traite[k]) continue;
+        traite[k] = true;
+        restants--;
+        suivants[k].forEach(function (j) {
+            if (traite[j]) return;
+            rang[j] = Math.max(rang[j], rang[k] + 1);
+            entrants[j]--;
+        });
+        liberer();
+    }
+    return rang;
+}
+
+/**
+ * Taille de chaque nœud et position de ses enfants, relative au nœud.
+ * Les couches s'empilent (ou s'alignent en colonnes si gaucheDroite).
+ */
+function disposer(c, relations, gaucheDroite) {
+    c.enfants.forEach(function (e) { disposer(e, relations, gaucheDroite); });
+    var racine = c.genre === "racine";
+    if (c.enfants.length === 0) {
+        var taille = c.type === "junction" ? TAILLE_JONCTION : TAILLE_ELEMENT;
+        c.w = taille.w;
+        c.h = taille.h;
+        return;
+    }
+    // Axe principal : sens des couches ; axe secondaire : voisins d'une couche.
+    var principal = gaucheDroite ? "w" : "h", secondaire = gaucheDroite ? "h" : "w";
+    var rang = couches(c, relations), lignes = [];
+    c.enfants.forEach(function (e, i) { (lignes[rang[i]] = lignes[rang[i]] || []).push(e); });
+    lignes = lignes.filter(function (l) { return l; });
+
+    var largeurs = lignes.map(function (l) {
+        return l.reduce(function (s, e) { return s + e[secondaire]; }, 0) + ECART_VOISINS * (l.length - 1);
+    });
+    var largeurMax = Math.max.apply(null, largeurs);
+    var debutX = racine ? MARGE_VUE : MARGE_CONTENEUR;
+    var debutY = racine ? MARGE_VUE : MARGE_CONTENEUR + ENTETE_CONTENEUR;
+    var pos = 0;
+    lignes.forEach(function (l, i) {
+        var epaisseur = Math.max.apply(null, l.map(function (e) { return e[principal]; }));
+        var decalage = (largeurMax - largeurs[i]) / 2;
+        l.forEach(function (e) {
+            var p = pos, s = Math.round(decalage);
+            e.x = debutX + (gaucheDroite ? p : s);
+            e.y = debutY + (gaucheDroite ? s : p);
+            decalage += e[secondaire] + ECART_VOISINS;
+        });
+        pos += epaisseur + ECART_COUCHES;
+    });
+    pos -= ECART_COUCHES;
+    var marge = racine ? MARGE_VUE : MARGE_CONTENEUR;
+    var largeurTotale = gaucheDroite ? pos : largeurMax, hauteurTotale = gaucheDroite ? largeurMax : pos;
+    c.w = Math.max(debutX + largeurTotale + marge, c.genre === "racine" ? 0 : TAILLE_ELEMENT.w);
+    c.h = Math.max(debutY + hauteurTotale + marge, c.genre === "racine" ? 0 : TAILLE_ELEMENT.h);
+}
+
+/** Crée les objets de vue du nœud et de ses descendants dans le contenant (vue ou objet). */
+function placer(d, contenant) {
+    if (d.genre === "groupe") {
+        d.objet = contenant.createObject("diagram-model-group", d.x, d.y, d.w, d.h);
+        d.objet.name = d.nom;
+    } else {
+        d.objet = contenant.add(d.concept, d.x, d.y, d.w, d.h);
+    }
+    d.enfants.forEach(function (e) { placer(e, d.objet); });
+}
+
+// ---------------------------------------------------------------------------
+// Exécution
+
+exigerModele();
+
+var chemin = window.promptOpenFile({
+    title: "Importer un diagramme PlantUML",
+    filterExtensions: ["*.puml;*.plantuml;*.pu;*.iuml;*.txt", "*.*"]
+});
+if (!chemin) exit();
+
+// Remarques à lister dans la console, dans l'ordre des lignes du fichier.
+var remarques = [], rangOrigine = {};
+function signaler(origine, message) {
+    if (rangOrigine[origine] === undefined) rangOrigine[origine] = Object.keys(rangOrigine).length;
+    remarques.push({ rang: rangOrigine[origine], texte: origine + " : " + message });
+}
+
+var lignes;
+try {
+    lignes = lireDiagramme(chemin, signaler);
+} catch (e) {
+    arreter("Lecture impossible du fichier " + chemin + " :\n" + e + "\n\nAucune modification faite.");
+}
+
+var analyse = analyser(lignes, signaler);
+if (analyse.ordre.length === 0) {
+    if (remarques.length > 0) titre("Lignes ignorées");
+    remarques.forEach(function (r) { console.log(r.texte); });
+    arreter("Aucun élément ArchiMate reconnu dans " + chemin + ".\n\nAucune modification faite. Détail dans la console.");
+}
+
+var plan = planifier(analyse, signaler);
+var nomFichier = String(Paths.get(chemin).getFileName()).replace(/\.[^.]*$/, "");
+var nomVue = analyse.titre || analyse.nomDiagramme || nomFichier;
+var vueHomonyme = $("archimate-diagram-model").filter(function (v) { return String(v.name) === nomVue; }).size() > 0;
+
+titre("Import PlantUML : " + chemin);
+if (plan.flechesNatives > 0) {
+    console.log(plan.flechesNatives + " flèche(s) native(s) sans type ArchiMate importée(s) en association. " +
+        "Pour un type précis, utiliser Rel_<Type>(source, cible, \"nom\").");
+}
+if (remarques.length > 0) {
+    remarques.sort(function (a, b) { return a.rang - b.rang; });
+    titre("Lignes ignorées ou signalées (" + remarques.length + ")");
+    remarques.forEach(function (r) { console.log(r.texte); });
+}
+
+var resume = "Fichier : " + chemin + "\n" +
+    "Vue créée : « " + nomVue + " »" + (vueHomonyme ? " (une vue de ce nom existe déjà ; elle n'est pas modifiée)" : "") + "\n\n" +
+    "Éléments : " + plan.aCreer.length + " à créer, " + plan.reutilises + " déjà dans le modèle (réutilisés)\n" +
+    "Relations : " + plan.relationsACreer + " à créer, " + plan.relationsReutilisees + " déjà dans le modèle (réutilisées)\n" +
+    (plan.groupes ? "Groupes visuels : " + plan.groupes + "\n" : "") +
+    (remarques.length ? "\n" + remarques.length + " ligne(s) ignorée(s) ou signalée(s) : détail dans la console.\n" : "") +
+    "\nImporter ?";
+if (!window.confirm(resume)) {
+    console.log("Import annulé. Aucune modification faite.");
+    exit();
+}
+
+// Éléments
+plan.aCreer.forEach(function (n) {
+    n.element = model.createElement(n.type, n.nom);
+    if (n.jonctionOu) n.element.junctionType = "or";
+});
+analyse.ordre.forEach(function (d) {
+    if (d.nouveau) d.concept = d.nouveau.element;
+});
+
+// Relations
+var creees = 0;
+plan.relations.forEach(function (r) {
+    if (r.concept) return;
+    if (r.memeQue) return;
+    try {
+        r.concept = model.createRelationship(r.type, r.nom, r.noeudSource.concept, r.noeudCible.concept);
+        if (r.acces) r.concept.accessType = r.acces;
+        if (r.oriente) r.concept.associationDirected = true;
+        creees++;
+    } catch (e) {
+        console.log(r.origine + " : relation non créée (" + r.type + ", " + r.noeudSource.nom + " → " + r.noeudCible.nom + ") : " + e);
+    }
+});
+plan.relations.forEach(function (r) {
+    if (r.memeQue) r.concept = r.memeQue.concept;
+});
+
+// Vue
+var vue = model.createArchimateView(nomVue);
+disposer(analyse.racine, plan.relations, analyse.gaucheDroite);
+analyse.racine.enfants.forEach(function (d) { placer(d, vue); });
+var connexions = 0, dessinees = {};
+plan.relations.forEach(function (r) {
+    if (!r.concept) return;
+    var cle = r.concept.id + "|" + r.noeudSource.alias + "|" + r.noeudCible.alias;
+    if (dessinees[cle]) return; // relation déclarée deux fois entre les mêmes objets
+    dessinees[cle] = true;
+    try {
+        vue.add(r.concept, r.noeudSource.objet, r.noeudCible.objet);
+        connexions++;
+    } catch (e) {
+        console.log(r.origine + " : connexion non dessinée (" + r.noeudSource.nom + " → " + r.noeudCible.nom + ") : " + e);
+    }
+});
+
+titre("Résultat");
+console.log("Vue créée : « " + nomVue + " »");
+console.log("Éléments créés : " + plan.aCreer.length + ", réutilisés : " + plan.reutilises);
+console.log("Relations créées : " + creees + ", réutilisées : " + plan.relationsReutilisees + ", connexions dessinées : " + connexions);
+try {
+    vue.openInUI();
+} catch (e) {
+    console.log("Vue créée, à ouvrir depuis l'arbre du modèle.");
+}
